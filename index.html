@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OVERCLOCK // INCREMENTAL VECTOR ARCADE</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-wrapper">
+    <canvas id="game-canvas"></canvas>
+    <div id="low-hp-vignette" class="hidden" aria-hidden="true"></div>
+    <div class="crt-overlay" aria-hidden="true"></div>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+      <div class="hud-top">
+        <div class="hud-left">
+          <div class="vitals-stack">
+            <div class="vital-row">
+              <span class="label">HULL</span>
+              <div class="vital-bar-bg hp">
+                <div id="hp-bar-fill"></div>
+                <span id="hp-text" class="vital-text">100 / 100</span>
+              </div>
+            </div>
+            <div id="shield-row" class="vital-row hidden">
+              <span class="label">SHLD</span>
+              <div class="vital-bar-bg shield">
+                <div id="shield-bar-fill"></div>
+                <span id="shield-text" class="vital-text">0 / 0</span>
+              </div>
+            </div>
+            <div class="vital-row">
+              <span class="label">DASH</span>
+              <div class="dash-bar-bg"><div id="dash-bar-fill"></div></div>
+            </div>
+            <div id="oc-row" class="vital-row hidden">
+              <span class="label">OVCL</span>
+              <div class="vital-bar-bg oc">
+                <div id="oc-bar-fill"></div>
+                <span id="oc-text" class="vital-text">0%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="currency-hud">
+            <span id="chips-live" class="chips-val"></span>
+            <span id="cores-live" class="cores-val"></span>
+          </div>
+        </div>
+
+        <div class="hud-center">
+          <div id="timer-label">00:00</div>
+          <div class="xp-row">
+            <span id="level-label">LVL 01</span>
+            <div class="xp-bar-bg"><div id="xp-bar-fill"></div></div>
+          </div>
+          <div id="swarm-alert" class="hidden"></div>
+          <div id="boss-bar-wrap" class="hidden">
+            <div class="boss-header">
+              <span id="boss-name-label" class="boss-name">OVERLORD CORE</span>
+              <span id="boss-phase-badge" class="boss-phase hidden">PHASE 2 // ENRAGED</span>
+            </div>
+            <div class="boss-bar-bg"><div id="boss-bar-fill"></div></div>
+          </div>
+        </div>
+
+        <div class="hud-right">
+          <div class="score-block">
+            <span class="label">SCORE</span>
+            <span id="score-val">0</span>
+          </div>
+          <div id="combo-badge" class="hidden">×1.0</div>
+          <button id="music-btn" class="icon-btn" title="Toggle Synthwave Music (N)"></button>
+          <button id="mute-btn" class="icon-btn" title="Toggle Audio (M)"></button>
+          <button id="pause-btn" class="icon-btn" title="Pause (Esc)"></button>
+        </div>
+      </div>
+
+      <div id="item-bar" class="item-bar"></div>
+
+      <div id="loadout-hud" class="loadout-hud">
+        <div class="slot-group">
+          <span class="slot-group-label">WEAPONS</span>
+          <div id="weapon-slots-rack" class="slot-rack"></div>
+        </div>
+        <div class="slot-group">
+          <span class="slot-group-label">SKILLS</span>
+          <div id="skill-slots-rack" class="slot-rack"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Compact Arcade Cabinet Title Screen (floats over live dogfight!) -->
+    <div id="title-overlay" class="overlay arcade-title">
+      <div class="arcade-topbar">
+        <div class="trophy-strip" id="trophy-strip"></div>
+        <div class="currency-strip" id="title-currencies"></div>
+      </div>
+
+      <div class="arcade-center">
+        <div class="arcade-kicker">VECTOR COMBAT SYSTEM // REV 4.0</div>
+        <h1 class="glitch-title arcade-logo" data-text="OVERCLOCK">OVERCLOCK</h1>
+
+        <div class="arcade-menu">
+          <button id="start-btn" class="arcade-play-btn">PLAY</button>
+          <button id="tech-btn" class="arcade-tech-btn"></button>
+
+          <div class="arcade-cyclers">
+            <div class="cycler-row">
+              <button id="weapon-prev" class="cyc-arrow" aria-label="Previous weapon">&lt;</button>
+              <div id="weapon-display" class="cyc-val">PULSE RIFLE</div>
+              <button id="weapon-next" class="cyc-arrow" aria-label="Next weapon">&gt;</button>
+            </div>
+            <div class="cycler-row">
+              <button id="diff-prev" class="cyc-arrow" aria-label="Previous difficulty">&lt;</button>
+              <div id="diff-display" class="cyc-val">STANDARD</div>
+              <button id="diff-next" class="cyc-arrow" aria-label="Next difficulty">&gt;</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="arcade-footer">
+        WASD PILOT &nbsp;//&nbsp; LMB FIRE &nbsp;//&nbsp; SPACE DASH &nbsp;//&nbsp; Q OR RMB OVERCLOCK &nbsp;//&nbsp; N SYNTH
+      </div>
+    </div>
+
+    <!-- Interactive Branching Tech Tree Overlay -->
+    <div id="tech-overlay" class="overlay tech-full hidden">
+      <div class="tech-topbar">
+        <div class="tech-tabs">
+          <button id="tab-main-tree" class="tab-btn active">MAIN TECH GRID</button>
+          <button id="tab-prestige-tree" class="tab-btn prestige">PRESTIGE MATRIX</button>
+        </div>
+
+        <div class="currency-strip" id="tech-currencies"></div>
+
+        <div class="tech-actions">
+          <button id="tree-center-btn" class="mini-btn">CENTER VIEW</button>
+          <button id="prestige-reboot-btn" class="reboot-btn"></button>
+          <button id="tech-close-btn" class="primary-btn small">HANGAR</button>
+        </div>
+      </div>
+
+      <div class="tech-body">
+        <div id="tree-viewport" class="tree-viewport">
+          <div class="tree-hint">DRAG TO PAN // SCROLL TO ZOOM // CLICK NODE TO INSPECT // HOLD INSTALL TO BUY</div>
+          <div class="branch-legend" id="branch-legend">
+            <span class="leg off">▲ OFFENSE</span>
+            <span class="leg def">▼ DEFENSE</span>
+            <span class="leg eco">► ECONOMY</span>
+            <span class="leg oc">◄ OVERCLOCK</span>
+          </div>
+          <div id="tree-world" class="tree-world">
+            <svg id="tree-lines" class="tree-lines" overflow="visible"></svg>
+            <div id="tree-nodes" class="tree-nodes"></div>
+          </div>
+        </div>
+
+        <aside id="tree-inspector" class="tree-inspector"></aside>
+      </div>
+    </div>
+
+    <!-- Mod Selection Modal -->
+    <div id="mod-overlay" class="overlay hidden">
+      <div class="modal-header">
+        <div class="eyebrow" id="mod-wave-cleared">LEVEL 02 REACHED</div>
+        <h2 id="mod-modal-title">INSTALL HARDWARE MOD</h2>
+        <p class="subtitle" id="mod-modal-sub">Modules stack on top of your Tech Tree and combine into Evolutions</p>
+      </div>
+      <div id="mod-cards" class="mod-cards"></div>
+      <div class="mod-footer">
+        <button id="reroll-btn" class="secondary-btn hidden"></button>
+      </div>
+    </div>
+
+    <!-- Arcade Slot Machine Chest Overlay -->
+    <div id="slot-overlay" class="overlay slot-overlay hidden">
+      <div class="slot-cabinet">
+        <div id="slot-title" class="slot-title">ITEM CHEST // SPINNING</div>
+        <div class="slot-window">
+          <div class="slot-pointer-top"></div>
+          <div class="slot-pointer-bot"></div>
+          <div id="slot-strip" class="slot-strip"></div>
+        </div>
+        <div id="slot-skip-hint" class="slot-skip-hint">PRESS [SPACE] OR [E] TO SKIP</div>
+        <div id="slot-result" class="slot-result hidden"></div>
+        <button id="slot-claim-btn" class="primary-btn hidden">EQUIP ITEM [E / SPACE]</button>
+      </div>
+    </div>
+
+    <!-- Pause Modal -->
+    <div id="pause-overlay" class="overlay hidden">
+      <div class="title-card compact">
+        <div class="eyebrow">SYS://HALT</div>
+        <h2>SYSTEM PAUSED</h2>
+        <div class="btn-row">
+          <button id="resume-btn" class="primary-btn">RESUME</button>
+          <button id="restart-pause-btn" class="secondary-btn">REBOOT</button>
+          <button id="menu-pause-btn" class="secondary-btn">HANGAR</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Modal -->
+    <div id="gameover-overlay" class="overlay hidden">
+      <div class="title-card">
+        <div class="eyebrow danger">ERR://SIGNAL-LOST</div>
+        <h2 class="gameover-title">CHASSIS DESTROYED</h2>
+        <div class="stats-summary">
+          <div class="summary-item">
+            <span class="label">SURVIVED</span>
+            <span id="final-time" class="big-val">00:00</span>
+          </div>
+          <div class="summary-item">
+            <span class="label">LEVEL</span>
+            <span id="final-level" class="big-val">1</span>
+          </div>
+          <div class="summary-item">
+            <span class="label">SCORE</span>
+            <span id="final-score" class="big-val">0</span>
+          </div>
+          <div class="summary-item">
+            <span class="label">ELIMINATIONS</span>
+            <span id="final-kills" class="big-val">0</span>
+          </div>
+        </div>
+        <div class="best-line">
+          HIGH SCORE: <span id="final-best">0</span> &nbsp;//&nbsp;
+          <span class="chips-earned" id="final-chips-wrap"></span>
+          <span class="cores-earned" id="final-cores-wrap"></span>
+        </div>
+        <div id="final-mods" class="final-mods"></div>
+        <div class="btn-row">
+          <button id="retry-btn" class="primary-btn">REBOOT [R]</button>
+          <button id="gameover-tech-btn" class="secondary-btn"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/game.js"></script>
+</body>
+</html>
