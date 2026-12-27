@@ -9,6 +9,8 @@
 <body>
   <div id="game-wrapper">
     <canvas id="game-canvas"></canvas>
+    <div id="crt-fx" class="crt-fx hidden" aria-hidden="true"></div>
+    <div id="rgb-flash" class="rgb-flash hidden" aria-hidden="true"></div>
     <div id="low-hp-vignette" class="hidden" aria-hidden="true"></div>
     <div class="crt-overlay" aria-hidden="true"></div>
 
@@ -51,12 +53,17 @@
         </div>
 
         <div class="hud-center">
+          <div id="sector-badge" class="sector-badge">SECTOR 01 // CORE GRID</div>
           <div id="timer-label">00:00</div>
           <div class="xp-row">
             <span id="level-label">LVL 01</span>
             <div class="xp-bar-bg"><div id="xp-bar-fill"></div></div>
           </div>
           <div id="swarm-alert" class="hidden"></div>
+          <div id="boss-intro-banner" class="boss-intro-banner hidden">
+            <div id="boss-intro-title" class="boss-intro-title">HELIOS LASER SWEEPER</div>
+            <div id="boss-intro-quote" class="boss-intro-quote">// THERMAL PURGE AUTHORIZED</div>
+          </div>
           <div id="boss-bar-wrap" class="hidden">
             <div class="boss-header">
               <span id="boss-name-label" class="boss-name">OVERLORD CORE</span>
@@ -67,6 +74,13 @@
         </div>
 
         <div class="hud-right">
+          <div id="style-meter" class="style-meter rank-d">
+            <div class="style-top">
+              <span id="style-letter" class="style-letter">D</span>
+              <span id="style-label" class="style-label">IDLE</span>
+            </div>
+            <div class="style-bar-bg"><div id="style-bar-fill"></div></div>
+          </div>
           <div class="score-block">
             <span class="label">SCORE</span>
             <span id="score-val">0</span>
@@ -105,25 +119,57 @@
 
         <div class="arcade-menu">
           <button id="start-btn" class="arcade-play-btn">PLAY</button>
-          <button id="tech-btn" class="arcade-tech-btn"></button>
-
-          <div class="arcade-cyclers">
-            <div class="cycler-row">
-              <button id="weapon-prev" class="cyc-arrow" aria-label="Previous weapon">&lt;</button>
-              <div id="weapon-display" class="cyc-val">PULSE RIFLE</div>
-              <button id="weapon-next" class="cyc-arrow" aria-label="Next weapon">&gt;</button>
-            </div>
-            <div class="cycler-row">
-              <button id="diff-prev" class="cyc-arrow" aria-label="Previous difficulty">&lt;</button>
-              <div id="diff-display" class="cyc-val">STANDARD</div>
-              <button id="diff-next" class="cyc-arrow" aria-label="Next difficulty">&gt;</button>
-            </div>
+          <div class="arcade-sub-btns">
+            <button id="tech-btn" class="arcade-tech-btn"></button>
+            <button id="goals-btn" class="arcade-tech-btn goals"></button>
           </div>
         </div>
       </div>
 
       <div class="arcade-footer">
-        WASD PILOT &nbsp;//&nbsp; LMB FIRE &nbsp;//&nbsp; SPACE DASH &nbsp;//&nbsp; Q OR RMB OVERCLOCK &nbsp;//&nbsp; N SYNTH
+        WASD PILOT &nbsp;//&nbsp; LMB FIRE &nbsp;//&nbsp; SPACE DASH &nbsp;//&nbsp; E OPEN CHEST &nbsp;//&nbsp; Q OVERCLOCK
+      </div>
+    </div>
+
+    <!-- Full-Screen Blueprint Hangar -->
+    <div id="hangar-overlay" class="overlay hangar-full hidden">
+      <div class="tech-topbar">
+        <div class="eyebrow">HANGAR BAY // PRE-SORTIE CONFIGURATION</div>
+        <div class="currency-strip" id="hangar-currencies"></div>
+        <div class="tech-actions">
+          <button id="hangar-tech-btn" class="mini-btn">TECH TREE</button>
+          <button id="hangar-back-btn" class="mini-btn">TITLE</button>
+        </div>
+      </div>
+
+      <div class="hangar-stage">
+        <canvas id="hangar-canvas"></canvas>
+
+        <!-- Left Floating Live Stat Bars -->
+        <div class="hangar-panel left">
+          <div class="hp-panel-kicker" id="hangar-ship-name">MK-I INTERCEPTOR</div>
+          <div class="hp-panel-sub" id="hangar-ship-desc"></div>
+          <div id="hangar-stat-bars" class="hangar-stat-bars"></div>
+        </div>
+
+        <!-- Right Floating Sector & Weapon Telemetry -->
+        <div class="hangar-panel right">
+          <div class="hp-panel-kicker" id="hangar-sector-title">SECTOR 01 // CORE GRID</div>
+          <div class="hp-panel-sub" id="hangar-sector-desc"></div>
+          <div id="hangar-sector-mods" class="hangar-sector-mods"></div>
+        </div>
+      </div>
+
+      <div class="hangar-drawer">
+        <div class="drawer-topbar">
+          <div class="drawer-tabs">
+            <button id="dtab-ship" class="tab-btn active">[01] CHASSIS</button>
+            <button id="dtab-weapon" class="tab-btn">[02] WEAPON MOUNT</button>
+            <button id="dtab-sector" class="tab-btn">[03] SECTOR</button>
+          </div>
+          <button id="hangar-launch-btn" class="primary-btn">LAUNCH SORTIE</button>
+        </div>
+        <div id="hangar-cards" class="hangar-cards"></div>
       </div>
     </div>
 
@@ -160,6 +206,22 @@
         </div>
 
         <aside id="tree-inspector" class="tree-inspector"></aside>
+      </div>
+    </div>
+
+    <!-- Goals / Milestones Overlay -->
+    <div id="goals-overlay" class="overlay hidden">
+      <div class="title-card wide">
+        <div class="title-top-row">
+          <div class="eyebrow">SYS://MILESTONES // SHIP UNLOCKS</div>
+          <div class="currency-strip" id="goals-currencies"></div>
+        </div>
+        <h2>COMBAT GOALS</h2>
+        <p class="subtitle">Complete milestones to permanently unlock new Starfighters, Data Chips, and Boss Cores.</p>
+        <div id="goals-list" class="goals-list"></div>
+        <div class="btn-row">
+          <button id="goals-close-btn" class="primary-btn">BACK TO HANGAR</button>
+        </div>
       </div>
     </div>
 
@@ -232,6 +294,7 @@
           <span class="chips-earned" id="final-chips-wrap"></span>
           <span class="cores-earned" id="final-cores-wrap"></span>
         </div>
+        <div id="final-dps" class="final-dps"></div>
         <div id="final-mods" class="final-mods"></div>
         <div class="btn-row">
           <button id="retry-btn" class="primary-btn">REBOOT [R]</button>

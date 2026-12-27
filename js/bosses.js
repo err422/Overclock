@@ -10,6 +10,19 @@ export function getBossDisplayName(variant) {
   return 'OVERLORD CORE';
 }
 
+export function getBossQuote(variant, phase = 1) {
+  if (variant === 'boss_helios') {
+    return phase >= 2 ? '// CONTAINMENT FAILED — FULL SOLAR PURGE' : '// THERMAL PURGE AUTHORIZED';
+  }
+  if (variant === 'boss_carrier') {
+    return phase >= 2 ? '// LAUNCHING APEX INTERCEPTOR WINGS' : '// DEPLOYING SWARM MATRICES';
+  }
+  if (variant === 'boss_gemini') {
+    return phase >= 2 ? '// TWIN LINK SEVERED — OVERDRIVE ENGAGED' : '// SYNCHRONIZED LINK ESTABLISHED';
+  }
+  return '// HOSTILE SIGNAL LOCKED';
+}
+
 function pointToSegmentDist(px, py, x1, y1, x2, y2) {
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -135,7 +148,11 @@ export function triggerBossPhase2(boss, state, helpers) {
   helpers.addRing(boss.x, boss.y, 14, 240, '#ffb830', 0.55, 4);
   helpers.spawnParticles(boss.x, boss.y, '#ffb830', 36, 300);
   helpers.addFloatText(boss.x, boss.y - boss.r - 18, 'PHASE 2 ENRAGED!', '#ffb830', 18);
-  helpers.showSwarmBanner(`${getBossDisplayName(boss.bossVariant)} // PHASE 2 ENRAGED`, 3.2);
+  if (helpers.showBossBanner) {
+    helpers.showBossBanner(`${getBossDisplayName(boss.bossVariant)} // PHASE 2`, getBossQuote(boss.bossVariant, 2), 3.4);
+  } else {
+    helpers.showSwarmBanner(`${getBossDisplayName(boss.bossVariant)} // PHASE 2 ENRAGED`, 3.2);
+  }
 }
 
 export function updateBossBehavior(boss, dt, speedMult, toPlayer, dPlayer, state, helpers) {

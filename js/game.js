@@ -14,9 +14,11 @@ import {
   WEAPON_DEF_BY_ID,
   SKILL_DEF_BY_ID,
   createWeaponInstance,
+  createSkillInstance,
   rollDraftCards,
   aggregateSkillBonuses,
 } from './loadout.js';
+import { SECTORS, SHIPS, SHIP_BY_ID, GOALS } from './content.js';
 import {
   ITEM_BY_ID,
   getChestCost,
@@ -27,6 +29,7 @@ import {
 import {
   BOSS_VARIANTS,
   getBossDisplayName,
+  getBossQuote,
   spawnBossEncounter,
   updateBossBehavior,
   updateHazards,
@@ -38,8 +41,17 @@ import {
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
 
+const crtFxEl = document.getElementById('crt-fx');
+const rgbFlashEl = document.getElementById('rgb-flash');
 const lowHpVignetteEl = document.getElementById('low-hp-vignette');
 const hudEl = document.getElementById('hud');
+const styleMeterEl = document.getElementById('style-meter');
+const styleLetterEl = document.getElementById('style-letter');
+const styleLabelEl = document.getElementById('style-label');
+const styleBarFillEl = document.getElementById('style-bar-fill');
+const bossIntroBannerEl = document.getElementById('boss-intro-banner');
+const bossIntroTitleEl = document.getElementById('boss-intro-title');
+const bossIntroQuoteEl = document.getElementById('boss-intro-quote');
 const hpBarFillEl = document.getElementById('hp-bar-fill');
 const hpTextEl = document.getElementById('hp-text');
 const shieldRowEl = document.getElementById('shield-row');
@@ -51,6 +63,7 @@ const ocTextEl = document.getElementById('oc-text');
 const dashFillEl = document.getElementById('dash-bar-fill');
 const chipsLiveEl = document.getElementById('chips-live');
 const coresLiveEl = document.getElementById('cores-live');
+const sectorBadgeEl = document.getElementById('sector-badge');
 const timerLabelEl = document.getElementById('timer-label');
 const levelLabelEl = document.getElementById('level-label');
 const xpFillEl = document.getElementById('xp-bar-fill');
@@ -68,12 +81,29 @@ const skillSlotsRackEl = document.getElementById('skill-slots-rack');
 const titleOverlay = document.getElementById('title-overlay');
 const titleCurrenciesEl = document.getElementById('title-currencies');
 const trophyStripEl = document.getElementById('trophy-strip');
-const weaponPrevBtn = document.getElementById('weapon-prev');
-const weaponNextBtn = document.getElementById('weapon-next');
-const weaponDisplayEl = document.getElementById('weapon-display');
-const diffPrevBtn = document.getElementById('diff-prev');
-const diffNextBtn = document.getElementById('diff-next');
-const diffDisplayEl = document.getElementById('diff-display');
+const goalsBtn = document.getElementById('goals-btn');
+const goalsOverlay = document.getElementById('goals-overlay');
+const goalsCurrenciesEl = document.getElementById('goals-currencies');
+const goalsListEl = document.getElementById('goals-list');
+const goalsCloseBtn = document.getElementById('goals-close-btn');
+
+const hangarOverlay = document.getElementById('hangar-overlay');
+const hangarCanvas = document.getElementById('hangar-canvas');
+const hctx = hangarCanvas.getContext('2d');
+const hangarCurrenciesEl = document.getElementById('hangar-currencies');
+const hangarShipNameEl = document.getElementById('hangar-ship-name');
+const hangarShipDescEl = document.getElementById('hangar-ship-desc');
+const hangarStatBarsEl = document.getElementById('hangar-stat-bars');
+const hangarSectorTitleEl = document.getElementById('hangar-sector-title');
+const hangarSectorDescEl = document.getElementById('hangar-sector-desc');
+const hangarSectorModsEl = document.getElementById('hangar-sector-mods');
+const hangarCardsEl = document.getElementById('hangar-cards');
+const dtabShipBtn = document.getElementById('dtab-ship');
+const dtabWeaponBtn = document.getElementById('dtab-weapon');
+const dtabSectorBtn = document.getElementById('dtab-sector');
+const hangarLaunchBtn = document.getElementById('hangar-launch-btn');
+const hangarTechBtn = document.getElementById('hangar-tech-btn');
+const hangarBackBtn = document.getElementById('hangar-back-btn');
 
 const techOverlay = document.getElementById('tech-overlay');
 const techCurrenciesEl = document.getElementById('tech-currencies');
@@ -102,6 +132,7 @@ const finalKillsEl = document.getElementById('final-kills');
 const finalBestEl = document.getElementById('final-best');
 const finalChipsWrapEl = document.getElementById('final-chips-wrap');
 const finalCoresWrapEl = document.getElementById('final-cores-wrap');
+const finalDpsEl = document.getElementById('final-dps');
 const finalModsEl = document.getElementById('final-mods');
 
 const startBtn = document.getElementById('start-btn');
@@ -248,12 +279,17 @@ const state = {
   critHealCounter: 0,
   combo: 1,
   comboTimer: 0,
+  stylePoints: 0,
+  styleRankIdx: 0,
+  bossBannerTimer: 0,
   shake: 0,
   hitstop: 0,
   gridPulse: 0,
   time: 0,
   shotCounter: 0,
   overdriveTimer: 0,
+  boostPadTimer: 0,
+  dashCritTimer: 0,
   ocCharge: 0,
   ocActiveTimer: 0,
   ocStormAccum: 0,
@@ -278,6 +314,8 @@ const state = {
 
   runWeapons: [],
   runSkills: [],
+  ship: SHIP_BY_ID[meta.ship] || SHIPS[0],
+  sector: SECTORS[meta.difficulty] || SECTORS.standard,
   weapon: WEAPON_BY_ID[meta.weapon] || STARTER_WEAPONS[0],
   diff: DIFF_BY_ID[meta.difficulty] || DIFFICULTIES[0],
   stats: null,
@@ -293,6 +331,7 @@ const state = {
   crates: [],
   shrines: [],
   chests: [],
+  sectorFeatures: [],
   mines: [],
   turrets: [],
   particles: [],
@@ -520,6 +559,8 @@ function renderCurrencyBars() {
   const html = currencyPillsHtml();
   titleCurrenciesEl.innerHTML = html;
   techCurrenciesEl.innerHTML = html;
+  if (goalsCurrenciesEl) goalsCurrenciesEl.innerHTML = html;
+  if (hangarCurrenciesEl) hangarCurrenciesEl.innerHTML = html;
 }
 
 function renderPrestigeButton() {
@@ -555,60 +596,365 @@ function initStaticButtonIcons() {
   musicBtn.innerHTML = iconSvg('music', 16);
   muteBtn.innerHTML = iconSvg(sound.muted ? 'sound_off' : 'sound_on', 16);
   pauseBtn.innerHTML = iconSvg('pause', 16);
-  techBtn.innerHTML = `${iconSvg('tree', 16)}<span>TECH TREE</span>`;
+  techBtn.innerHTML = `${iconSvg('tree', 15)}<span>TECH TREE</span>`;
+  goalsBtn.innerHTML = `${iconSvg('prestige', 15)}<span>GOALS</span>`;
   gameoverTechBtn.innerHTML = `${iconSvg('tree', 16)}<span>TECH TREE</span>`;
 }
 
+let selectedShipIdx = Math.max(0, SHIPS.findIndex((s) => s.id === meta.ship));
 let selectedWeaponIdx = Math.max(0, STARTER_WEAPONS.findIndex((w) => w.id === meta.weapon));
 let selectedDiffIdx = Math.max(0, DIFFICULTIES.findIndex((d) => d.id === meta.difficulty));
+let hangarDrawerTab = 'ship'; // 'ship' | 'weapon' | 'sector'
+
+function isShipUnlocked(ship) {
+  if (ship.unlockedByDefault) return true;
+  return Boolean(meta.completedGoals && meta.completedGoals[ship.unlockGoalId]);
+}
 
 function renderTitleMenu() {
   renderCurrencyBars();
-  const tech = getMetaBonuses(meta);
   const tr = meta.bossTrophies || {};
-
   trophyStripEl.innerHTML = `
     <span class="trophy-badge${tr.helios ? ' earned' : ''}" title="Defeat Helios: +20% Crit Dmg & +15% Overclock Charge">${iconSvg('boss_core', 12)}HELIOS</span>
     <span class="trophy-badge${tr.carrier ? ' earned' : ''}" title="Defeat Aether Carrier: +25% Shield & +1 Drone">${iconSvg('boss_core', 12)}AETHER</span>
     <span class="trophy-badge${tr.gemini ? ' earned' : ''}" title="Defeat Gemini Twins: +15% RoF & Dash Wake">${iconSvg('boss_core', 12)}GEMINI</span>
   `;
+}
 
+function openHangar() {
+  state.mode = 'hangar';
+  titleOverlay.classList.add('hidden');
+  techOverlay.classList.add('hidden');
+  goalsOverlay.classList.add('hidden');
+  gameoverOverlay.classList.add('hidden');
+  hangarOverlay.classList.remove('hidden');
+  renderHangarUI();
+}
+
+function closeHangar() {
+  state.mode = 'title';
+  hangarOverlay.classList.add('hidden');
+  renderTitleMenu();
+  titleOverlay.classList.remove('hidden');
+}
+
+function setHangarTab(tab) {
+  hangarDrawerTab = tab;
+  dtabShipBtn.classList.toggle('active', tab === 'ship');
+  dtabWeaponBtn.classList.toggle('active', tab === 'weapon');
+  dtabSectorBtn.classList.toggle('active', tab === 'sector');
+  renderHangarUI();
+}
+
+function renderHangarUI() {
+  renderCurrencyBars();
+  const tech = getMetaBonuses(meta);
+  const sh = SHIPS[selectedShipIdx];
   const w = STARTER_WEAPONS[selectedWeaponIdx];
+  const d = DIFFICULTIES[selectedDiffIdx];
+  const sec = SECTORS[d.id] || SECTORS.standard;
+
+  const shUnlocked = isShipUnlocked(sh);
   const wUnlocked = tech.unlockedWeapons.has(w.id);
-  weaponDisplayEl.className = `cyc-val${wUnlocked ? '' : ' locked'}`;
-  weaponDisplayEl.innerHTML = wUnlocked
-    ? `${iconSvg(w.icon, 15)}<span>${w.name.toUpperCase()}</span>`
-    : `<span>${w.name.toUpperCase()} // LOCKED</span>`;
-
-  const d = DIFFICULTIES[selectedDiffIdx];
   const dUnlocked = tech.unlockedDiffs.has(d.id);
-  diffDisplayEl.className = `cyc-val${dUnlocked ? '' : ' locked'}`;
-  diffDisplayEl.innerHTML = dUnlocked
-    ? `<span>${d.name.toUpperCase()}</span>`
-    : `<span>${d.name.toUpperCase()} // LOCKED</span>`;
 
-  startBtn.disabled = !wUnlocked || !dUnlocked;
-  startBtn.textContent = wUnlocked && dUnlocked ? 'PLAY' : 'UNLOCK IN TECH TREE';
-}
+  // Left panel: Ship info & live stat bars
+  hangarShipNameEl.textContent = sh.name;
+  hangarShipNameEl.style.color = sh.color;
+  hangarShipDescEl.textContent = shUnlocked ? sh.desc : `LOCKED // ${sh.unlockHint}`;
 
-function cycleWeapon(dir) {
-  selectedWeaponIdx = (selectedWeaponIdx + dir + STARTER_WEAPONS.length) % STARTER_WEAPONS.length;
-  const w = STARTER_WEAPONS[selectedWeaponIdx];
-  if (getMetaBonuses(meta).unlockedWeapons.has(w.id)) {
-    meta.weapon = w.id;
-    saveMeta(meta);
+  const sm = sh.mods || {};
+  const estHp = Math.max(40, Math.round(100 + tech.bonusMaxHp + (sm.bonusHp || 0)));
+  const estShd = Math.round(tech.maxShield);
+  const estDps = Math.round((w.stats.damage * w.stats.projectiles / w.stats.fireInterval) * tech.damageMult * tech.fireRateMult);
+  const estSpd = Math.round(320 * w.stats.moveBonus * tech.speedMult * (sm.speedMult || 1));
+  const estLuck = Math.round((tech.luckBonus + (sm.luckBonus || 0)) * 100);
+
+  const statRow = (label, valStr, pct) => `
+    <div class="hstat-row">
+      <div class="hstat-top"><span>${label}</span><span class="hstat-val">${valStr}</span></div>
+      <div class="hstat-bg"><div class="hstat-fill" style="width:${clamp(pct, 4, 100)}%"></div></div>
+    </div>`;
+
+  hangarStatBarsEl.innerHTML =
+    statRow('HULL HP', `${estHp}`, (estHp / 450) * 100) +
+    statRow('SHIELD', `${estShd}`, (estShd / 300) * 100) +
+    statRow('FIREPOWER', `${estDps} DPS`, (estDps / 320) * 100) +
+    statRow('SPEED', `${estSpd}`, ((estSpd - 220) / 260) * 100) +
+    statRow('LUCK', `+${estLuck}%`, (estLuck / 120) * 100);
+
+  // Right panel: Sector telemetry
+  hangarSectorTitleEl.textContent = `${sec.code} // ${sec.name}`;
+  hangarSectorTitleEl.style.color = sec.accent;
+  hangarSectorDescEl.textContent = sec.desc;
+  hangarSectorModsEl.innerHTML = `
+    <div class="sec-mod-row" style="border-color:${sec.accent}"><span>HAZARD</span><span>${sec.hazardLabel}</span></div>
+    <div class="sec-mod-row" style="border-color:${sec.accent}"><span>HOSTILE HP</span><span>×${d.hpMult.toFixed(2)}</span></div>
+    <div class="sec-mod-row" style="border-color:${sec.accent}"><span>HOSTILE DMG</span><span>×${d.dmgMult.toFixed(2)}</span></div>
+    <div class="sec-mod-row" style="border-color:${sec.accent}"><span>CHIP YIELD</span><span>×${d.chipMult.toFixed(2)}</span></div>
+  `;
+
+  // Bottom drawer cards
+  hangarCardsEl.className = `hangar-cards${hangarDrawerTab === 'sector' ? ' three' : ''}`;
+  hangarCardsEl.innerHTML = '';
+
+  if (hangarDrawerTab === 'ship') {
+    SHIPS.forEach((item, idx) => {
+      const unl = isShipUnlocked(item);
+      const btn = document.createElement('button');
+      btn.className = `hcard${idx === selectedShipIdx ? ' selected' : ''}${unl ? '' : ' locked'}`;
+      btn.style.setProperty('--card-accent', item.color);
+      btn.innerHTML = `
+        <div class="hcard-head">${iconSvg(item.icon, 20)}<span class="hcard-tag">${unl ? 'READY' : item.unlockHint}</span></div>
+        <div class="hcard-name">${item.name}</div>
+        <div class="hcard-desc">${item.desc}</div>
+      `;
+      btn.addEventListener('click', () => {
+        selectedShipIdx = idx;
+        if (unl) { meta.ship = item.id; saveMeta(meta); }
+        renderHangarUI();
+      });
+      hangarCardsEl.appendChild(btn);
+    });
+  } else if (hangarDrawerTab === 'weapon') {
+    STARTER_WEAPONS.forEach((item, idx) => {
+      const unl = tech.unlockedWeapons.has(item.id);
+      const btn = document.createElement('button');
+      btn.className = `hcard${idx === selectedWeaponIdx ? ' selected' : ''}${unl ? '' : ' locked'}`;
+      btn.style.setProperty('--card-accent', '#3cf2ff');
+      btn.innerHTML = `
+        <div class="hcard-head">${iconSvg(item.icon, 20)}<span class="hcard-tag">${unl ? item.tag : 'TECH TREE'}</span></div>
+        <div class="hcard-name">${item.name.toUpperCase()}</div>
+        <div class="hcard-desc">${item.desc}</div>
+      `;
+      btn.addEventListener('click', () => {
+        selectedWeaponIdx = idx;
+        if (unl) { meta.weapon = item.id; saveMeta(meta); }
+        renderHangarUI();
+      });
+      hangarCardsEl.appendChild(btn);
+    });
+  } else {
+    DIFFICULTIES.forEach((item, idx) => {
+      const s = SECTORS[item.id] || SECTORS.standard;
+      const unl = tech.unlockedDiffs.has(item.id);
+      const btn = document.createElement('button');
+      btn.className = `hcard${idx === selectedDiffIdx ? ' selected' : ''}${unl ? '' : ' locked'}`;
+      btn.style.setProperty('--card-accent', s.accent);
+      btn.innerHTML = `
+        <div class="hcard-head">${iconSvg('boss_core', 18)}<span class="hcard-tag">${unl ? `${item.chipMult}× CHIPS` : 'TECH TREE'}</span></div>
+        <div class="hcard-name">${s.code} // ${s.name}</div>
+        <div class="hcard-desc">${s.desc}</div>
+      `;
+      btn.addEventListener('click', () => {
+        selectedDiffIdx = idx;
+        if (unl) { meta.difficulty = item.id; saveMeta(meta); }
+        renderHangarUI();
+      });
+      hangarCardsEl.appendChild(btn);
+    });
   }
-  renderTitleMenu();
+
+  const ready = shUnlocked && wUnlocked && dUnlocked;
+  hangarLaunchBtn.disabled = !ready;
+  hangarLaunchBtn.textContent = ready
+    ? 'LAUNCH SORTIE'
+    : !shUnlocked
+    ? 'UNLOCK CHASSIS IN GOALS'
+    : 'UNLOCK IN TECH TREE';
 }
 
-function cycleDiff(dir) {
-  selectedDiffIdx = (selectedDiffIdx + dir + DIFFICULTIES.length) % DIFFICULTIES.length;
+function renderHangarPreview() {
+  const rect = hangarCanvas.parentElement.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cw = Math.max(100, Math.floor(rect.width));
+  const ch = Math.max(100, Math.floor(rect.height));
+  if (hangarCanvas.width !== Math.floor(cw * dpr) || hangarCanvas.height !== Math.floor(ch * dpr)) {
+    hangarCanvas.width = Math.floor(cw * dpr);
+    hangarCanvas.height = Math.floor(ch * dpr);
+  }
+  hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
   const d = DIFFICULTIES[selectedDiffIdx];
-  if (getMetaBonuses(meta).unlockedDiffs.has(d.id)) {
-    meta.difficulty = d.id;
-    saveMeta(meta);
+  const sec = SECTORS[d.id] || SECTORS.standard;
+  const sh = SHIPS[selectedShipIdx];
+  const w = STARTER_WEAPONS[selectedWeaponIdx];
+
+  hctx.fillStyle = sec.bg;
+  hctx.fillRect(0, 0, cw, ch);
+
+  // Blueprint grid
+  const sp = 36;
+  hctx.strokeStyle = `${sec.gridColor} 0.09)`;
+  hctx.lineWidth = 1;
+  hctx.beginPath();
+  for (let x = 0; x <= cw; x += sp) { hctx.moveTo(x, 0); hctx.lineTo(x, ch); }
+  for (let y = 0; y <= ch; y += sp) { hctx.moveTo(0, y); hctx.lineTo(cw, y); }
+  hctx.stroke();
+
+  const cx = cw / 2;
+  const cy = ch / 2;
+
+  // Rotating technical blueprint rings
+  hctx.save();
+  hctx.translate(cx, cy);
+  hctx.strokeStyle = `${sec.gridColor} 0.28)`;
+  hctx.lineWidth = 1.5;
+  hctx.beginPath();
+  hctx.arc(0, 0, 118, 0, Math.PI * 2);
+  hctx.stroke();
+
+  hctx.rotate(state.time * 0.35);
+  hctx.strokeStyle = sec.accent;
+  hctx.setLineDash([14, 10]);
+  hctx.beginPath();
+  hctx.arc(0, 0, 96, 0, Math.PI * 2);
+  hctx.stroke();
+  hctx.setLineDash([]);
+  hctx.restore();
+
+  // Giant live-animated selected Starfighter + Weapon Nose + Thrusters!
+  const hoverY = Math.sin(state.time * 2.4) * 7;
+  const pitch = Math.sin(state.time * 1.3) * 0.14 - Math.PI / 2;
+  hctx.save();
+  hctx.translate(cx, cy + hoverY);
+  hctx.rotate(pitch);
+  hctx.scale(3.4, 3.4);
+
+  const flameLen = 10 + Math.sin(state.time * 38) * 3.5;
+  if (sh.id === 'ship_dreadnought') {
+    hctx.fillStyle = '#4eff8f';
+    for (const ty of [-8, 8]) hctx.fillRect(-15 - flameLen * 0.85, ty - 3, flameLen * 0.85, 6);
+    hctx.fillStyle = '#ffb830';
+    for (const ty of [-8, 8]) hctx.fillRect(-15 - flameLen * 0.45, ty - 1.5, flameLen * 0.45, 3);
+  } else if (sh.id === 'ship_engineer') {
+    hctx.fillStyle = '#00ff9d';
+    for (const ty of [-10, 0, 10]) {
+      hctx.beginPath();
+      hctx.moveTo(-12, ty - 2);
+      hctx.lineTo(-12 - flameLen * (ty === 0 ? 1.15 : 0.75), ty);
+      hctx.lineTo(-12, ty + 2);
+      hctx.closePath();
+      hctx.fill();
+    }
+  } else if (sh.id === 'ship_gambler') {
+    hctx.fillStyle = '#ffb830';
+    hctx.beginPath();
+    hctx.moveTo(-12, -5); hctx.lineTo(-14 - flameLen * 1.35, 0); hctx.lineTo(-12, 5); hctx.closePath(); hctx.fill();
+    hctx.fillStyle = '#ff2e97';
+    hctx.beginPath();
+    hctx.moveTo(-12, -2.5); hctx.lineTo(-13 - flameLen * 0.85, 0); hctx.lineTo(-12, 2.5); hctx.closePath(); hctx.fill();
+  } else {
+    hctx.fillStyle = '#3cf2ff';
+    for (const ty of [-6, 6]) {
+      hctx.beginPath();
+      hctx.moveTo(-11, ty - 2.2); hctx.lineTo(-11 - flameLen, ty); hctx.lineTo(-11, ty + 2.2); hctx.closePath(); hctx.fill();
+    }
   }
+
+  // Weapon Nose
+  hctx.fillStyle = '#0d1526';
+  hctx.strokeStyle = '#eaf6ff';
+  hctx.lineWidth = 1.4;
+  if (w.id === 'shotgun') {
+    hctx.fillRect(8, -6.5, 13, 13); hctx.strokeRect(8, -6.5, 13, 13);
+    hctx.fillStyle = '#ffb830';
+    hctx.fillRect(19, -5.5, 3, 2.5); hctx.fillRect(19, -1.25, 3, 2.5); hctx.fillRect(19, 3, 3, 2.5);
+  } else if (w.id === 'rail') {
+    hctx.fillRect(8, -5.5, 22, 3.2); hctx.strokeRect(8, -5.5, 22, 3.2);
+    hctx.fillRect(8, 2.3, 22, 3.2); hctx.strokeRect(8, 2.3, 22, 3.2);
+    hctx.fillStyle = '#3cf2ff'; hctx.fillRect(10, -1.2, 18, 2.4);
+  } else if (w.id === 'smg') {
+    hctx.fillRect(8, -5, 13, 3); hctx.strokeRect(8, -5, 13, 3);
+    hctx.fillRect(8, 2, 13, 3); hctx.strokeRect(8, 2, 13, 3);
+  } else {
+    hctx.fillRect(7, -3.5, 16, 7); hctx.strokeRect(7, -3.5, 16, 7);
+    hctx.fillStyle = '#3cf2ff'; hctx.fillRect(14, -1.2, 6, 2.4);
+  }
+
+  // Ship Hull
+  hctx.fillStyle = '#090e1b';
+  hctx.strokeStyle = sh.color;
+  hctx.lineWidth = 1.8;
+  hctx.beginPath();
+  if (sh.id === 'ship_dreadnought') {
+    hctx.moveTo(16, -5); hctx.lineTo(16, 5); hctx.lineTo(8, 14); hctx.lineTo(-14, 16);
+    hctx.lineTo(-16, 6); hctx.lineTo(-12, 0); hctx.lineTo(-16, -6); hctx.lineTo(-14, -16); hctx.lineTo(8, -14);
+  } else if (sh.id === 'ship_engineer') {
+    hctx.moveTo(15, 0); hctx.lineTo(6, -6); hctx.lineTo(10, -16); hctx.lineTo(-12, -16);
+    hctx.lineTo(-10, -6); hctx.lineTo(-14, 0); hctx.lineTo(-10, 6); hctx.lineTo(-12, 16); hctx.lineTo(10, 16); hctx.lineTo(6, 6);
+  } else if (sh.id === 'ship_gambler') {
+    hctx.moveTo(19, 0); hctx.lineTo(2, -5); hctx.lineTo(12, -17); hctx.lineTo(-10, -12);
+    hctx.lineTo(-13, 0); hctx.lineTo(-10, 12); hctx.lineTo(12, 17); hctx.lineTo(2, 5);
+  } else {
+    hctx.moveTo(17, 0); hctx.lineTo(4, -7); hctx.lineTo(-9, -15); hctx.lineTo(-14, -12);
+    hctx.lineTo(-9, -4); hctx.lineTo(-12, 0); hctx.lineTo(-9, 4); hctx.lineTo(-14, 12); hctx.lineTo(-9, 15); hctx.lineTo(4, 7);
+  }
+  hctx.closePath();
+  hctx.fill();
+  hctx.stroke();
+
+  hctx.fillStyle = '#ffffff';
+  hctx.beginPath();
+  hctx.moveTo(8, 0); hctx.lineTo(0, -3.6); hctx.lineTo(-3, 0); hctx.lineTo(0, 3.6); hctx.closePath(); hctx.fill();
+  hctx.restore();
+}
+
+function checkGoals(silent = false) {
+  let changed = false;
+  for (const g of GOALS) {
+    if (meta.completedGoals[g.id]) continue;
+    const val = (meta.stats && meta.stats[g.stat]) || 0;
+    if (val >= g.target) {
+      meta.completedGoals[g.id] = true;
+      if (g.reward.chips) {
+        meta.chips += g.reward.chips;
+        meta.cycleChips = (meta.cycleChips || 0) + g.reward.chips;
+      }
+      if (g.reward.cores) meta.cores += g.reward.cores;
+      changed = true;
+      if (!silent && state.mode === 'playing') {
+        sound.playWaveClear(true);
+        showSwarmBanner(`GOAL COMPLETE // ${g.name} (${g.rewardText})`, 4.0);
+      }
+    }
+  }
+  if (changed) saveMeta(meta);
+}
+
+function renderGoalsModal() {
+  renderCurrencyBars();
+  goalsListEl.innerHTML = '';
+  for (const g of GOALS) {
+    const done = Boolean(meta.completedGoals[g.id]);
+    const val = (meta.stats && meta.stats[g.stat]) || 0;
+    const pct = clamp((val / g.target) * 100, 0, 100);
+    const valLabel = g.stat === 'bestTime' ? `${formatTime(val)} / ${formatTime(g.target)}` : `${Math.min(val, g.target)} / ${g.target}`;
+    const card = document.createElement('div');
+    card.className = `goal-card${done ? ' done' : ''}`;
+    card.innerHTML = `
+      <div class="goal-head">
+        <span class="goal-name">${g.name}</span>
+        <span class="goal-status">${done ? 'COMPLETE' : valLabel}</span>
+      </div>
+      <div class="goal-desc">${g.desc}</div>
+      <div class="goal-bar-bg"><div class="goal-bar-fill" style="width:${done ? 100 : pct}%"></div></div>
+      <div class="goal-reward">REWARD: ${g.rewardText}</div>
+    `;
+    goalsListEl.appendChild(card);
+  }
+}
+
+function openGoals() {
+  titleOverlay.classList.add('hidden');
+  renderGoalsModal();
+  goalsOverlay.classList.remove('hidden');
+}
+
+function closeGoals() {
+  goalsOverlay.classList.add('hidden');
   renderTitleMenu();
+  titleOverlay.classList.remove('hidden');
 }
 
 function openTechTree() {
@@ -640,8 +986,9 @@ function returnToMenu() {
 }
 
 // ---------- Player ----------
-function createPlayer(tech) {
-  const maxHp = Math.round(100 + tech.bonusMaxHp);
+function createPlayer(tech, ship) {
+  const sm = (ship && ship.mods) || {};
+  const maxHp = Math.max(40, Math.round(100 + tech.bonusMaxHp + (sm.bonusHp || 0)));
   const maxShield = Math.round(tech.maxShield);
   return {
     x: 0,
@@ -682,6 +1029,7 @@ function recalcStats() {
   const tech = getMetaBonuses(meta);
   const sk = aggregateSkillBonuses(state.runSkills);
   const it = aggregateItemBonuses(state.runItems);
+  const sm = (state.ship && state.ship.mods) || {};
   const orbWeapon = state.runWeapons.find((w) => w.id === 'orbitals');
   const orbCount =
     tech.starterDrones +
@@ -692,7 +1040,7 @@ function recalcStats() {
     damageMult: tech.damageMult * sk.dmgMult * it.dmgMult,
     fireRateMult: tech.fireRateMult * sk.rofMult * it.rofMult,
     projBonus: tech.baseProjectiles + sk.projBonus + it.projBonus,
-    areaMult: sk.areaMult,
+    areaMult: sk.areaMult * (sm.areaMult || 1),
     bulletSpeedMult: tech.bulletSpeedMult,
     knockbackMult: tech.knockbackMult,
     basePierce: tech.basePierce,
@@ -704,13 +1052,13 @@ function recalcStats() {
     critArcs: tech.critArcs,
     critSplash: tech.critSplash,
     corpseDetonate: tech.corpseDetonate,
-    corpseBlastRadius: tech.corpseBlastRadius * sk.areaMult,
+    corpseBlastRadius: tech.corpseBlastRadius * sk.areaMult * (sm.areaMult || 1),
     corpseBlastPct: tech.corpseBlastPct,
     corpseChainMult: tech.corpseChainMult,
     hpRegen: tech.hpRegen + sk.hpRegenBonus,
     hpOnKill: tech.hpOnKill + sk.hpOnKillBonus + it.hpOnKill,
     healMult: tech.healMult,
-    armorReduction: Math.min(0.82, tech.armorReduction + sk.armorBonus + it.armorBonus),
+    armorReduction: Math.min(0.84, tech.armorReduction + sk.armorBonus + it.armorBonus + (sm.armorBonus || 0)),
     flatBlock: tech.flatBlock,
     thornsDmg: tech.thornsDmg,
     invulnBonus: tech.invulnBonus,
@@ -719,18 +1067,19 @@ function recalcStats() {
     shieldRegenRate: tech.shieldRegenRate,
     shieldDelay: tech.shieldDelay,
     shieldBreakNova: tech.shieldBreakNova,
-    dashWakeDmg: tech.dashWakeDmg,
+    dashWakeDmg: tech.dashWakeDmg + (sm.dashRamDmg || 0),
+    dashCritBonus: sm.dashCritBonus || 0,
     dashShield: it.dashShield,
     secondWind: tech.secondWind,
-    dashCooldown: Math.max(0.38, 1.35 * tech.dashCdMult),
-    moveSpeed: 320 * state.weapon.stats.moveBonus * tech.speedMult * it.speedMult,
+    dashCooldown: Math.max(0.34, 1.35 * tech.dashCdMult * (sm.dashCdMult || 1)),
+    moveSpeed: 320 * state.weapon.stats.moveBonus * tech.speedMult * it.speedMult * (sm.speedMult || 1),
     magnetRadius: 195 * tech.magnetMult * sk.magnetMult * it.magnetMult,
     xpMult: tech.xpMult * sk.xpMult * it.xpMult,
     chipMult: tech.chipMult * sk.chipMult * it.chipMult,
     goldenChance: tech.goldenChance,
     goldenMult: tech.goldenMult,
     eventRateMult: tech.eventRateMult,
-    chestDiscount: tech.chestDiscount || 0,
+    chestDiscount: Math.min(0.65, (tech.chestDiscount || 0) + (sm.chestDiscount || 0)),
     shrineSpeedMult: tech.shrineSpeedMult,
     crateBonusMult: tech.crateBonusMult,
     shrineBonusChips: tech.shrineBonusChips,
@@ -740,7 +1089,7 @@ function recalcStats() {
     passiveChipsPerSec: tech.passiveChipsPerSec,
     bonusBossCores: tech.bonusBossCores,
     eliteCoreChance: tech.eliteCoreChance,
-    totalLuck: tech.luckBonus + sk.luckBonus + it.luckBonus,
+    totalLuck: tech.luckBonus + sk.luckBonus + it.luckBonus + (sm.luckBonus || 0),
     weaponSlots: tech.weaponSlots,
     skillSlots: tech.skillSlots,
     banishesPerRun: tech.banishesPerRun,
@@ -751,12 +1100,12 @@ function recalcStats() {
     orbitalCount: orbCount,
     orbitalFireInterval:
       orbWeapon
-        ? Math.max(0.14, 1 / (WEAPON_DEF_BY_ID.orbitals.base.rof * orbWeapon.rofMult * tech.fireRateMult * sk.rofMult * it.rofMult * (tech.droneSpeedMult || 1)))
+        ? Math.max(0.12, 1 / (WEAPON_DEF_BY_ID.orbitals.base.rof * orbWeapon.rofMult * tech.fireRateMult * sk.rofMult * it.rofMult * (tech.droneSpeedMult || 1)))
         : 0.55 / (tech.droneSpeedMult || 1),
     orbitalDmg:
-      orbWeapon
+      (orbWeapon
         ? WEAPON_DEF_BY_ID.orbitals.base.dmg * orbWeapon.dmgMult * tech.damageMult * sk.dmgMult * it.dmgMult
-        : 16 * tech.damageMult * sk.dmgMult * it.dmgMult,
+        : 16 * tech.damageMult * sk.dmgMult * it.dmgMult) * (sm.droneDmgMult || 1),
     activeOverclock: tech.activeOverclock,
     ocChargeRate: tech.ocChargeRate + it.ocChargeBonus,
     ocDuration: tech.ocDuration + it.ocDurBonus,
@@ -765,10 +1114,10 @@ function recalcStats() {
     ocChrono: tech.ocChrono,
     minesEnabled: tech.minesEnabled,
     mineInterval: tech.mineInterval,
-    mineDmgMult: tech.mineDmgMult,
+    mineDmgMult: tech.mineDmgMult * (sm.droneDmgMult || 1),
     mineCluster: tech.mineCluster,
     turretsEnabled: tech.turretsEnabled,
-    turretDpsMult: tech.turretDpsMult,
+    turretDpsMult: tech.turretDpsMult * (sm.droneDmgMult || 1),
     maxTurrets: tech.maxTurrets,
     turretChain: tech.turretChain,
     // Item procs
@@ -785,13 +1134,23 @@ function recalcStats() {
 function startNewRun() {
   sound.init();
   sound.setBossIntensity(false);
-  if (sound.musicEnabled) sound.startMusic();
+  sound.playCrtPowerOn();
+  triggerCrtFx('power-on');
 
   const metaBonuses = getMetaBonuses(meta);
+  const shPick = SHIPS[selectedShipIdx];
   const wPick = STARTER_WEAPONS[selectedWeaponIdx];
   const dPick = DIFFICULTIES[selectedDiffIdx];
+  state.ship = isShipUnlocked(shPick) ? shPick : SHIPS[0];
   state.weapon = metaBonuses.unlockedWeapons.has(wPick.id) ? wPick : WEAPON_BY_ID.pulse;
   state.diff = metaBonuses.unlockedDiffs.has(dPick.id) ? dPick : DIFF_BY_ID.standard;
+  state.sector = SECTORS[state.diff.id] || SECTORS.standard;
+
+  sound.setSectorTheme(state.sector.id);
+  if (sound.musicEnabled) sound.startMusic();
+
+  sectorBadgeEl.textContent = `${state.sector.code} // ${state.sector.name}`;
+  sectorBadgeEl.style.color = state.sector.accent;
 
   state.mode = 'playing';
   state.elapsed = 0;
@@ -809,11 +1168,17 @@ function startNewRun() {
   state.critHealCounter = 0;
   state.combo = 1;
   state.comboTimer = 0;
+  state.stylePoints = 0;
+  state.styleRankIdx = 0;
+  state.bossBannerTimer = 0;
+  bossIntroBannerEl.classList.add('hidden');
   state.shake = 0;
   state.hitstop = 0;
   state.gridPulse = 0;
   state.shotCounter = 0;
   state.overdriveTimer = 0;
+  state.boostPadTimer = 0;
+  state.dashCritTimer = 0;
   state.ocCharge = 0;
   state.ocActiveTimer = 0;
   state.ocStormAccum = 0;
@@ -834,13 +1199,19 @@ function startNewRun() {
   state.runItems = {};
 
   state.runWeapons = [createWeaponInstance(state.weapon.id)];
+  if (state.ship.mods.startWeapon && state.ship.mods.startWeapon !== state.weapon.id) {
+    state.runWeapons.push(createWeaponInstance(state.ship.mods.startWeapon));
+  }
   state.runSkills = [];
+  if (state.ship.mods.startSkill) {
+    state.runSkills.push(createSkillInstance(state.ship.mods.startSkill));
+  }
   state.banishedSet = new Set();
   recalcStats();
   state.rerollsLeft = state.stats.rerollsPerRun;
   state.banishesLeft = state.stats.banishesPerRun;
 
-  state.player = createPlayer(metaBonuses);
+  state.player = createPlayer(metaBonuses, state.ship);
   state.camera.x = state.player.x - W / 2;
   state.camera.y = state.player.y - H / 2;
 
@@ -853,6 +1224,7 @@ function startNewRun() {
   state.crates = [];
   state.shrines = [];
   state.chests = [];
+  state.sectorFeatures = [];
   state.mines = [];
   state.turrets = [];
   state.particles = [];
@@ -866,6 +1238,7 @@ function startNewRun() {
   syncOrbitals();
 
   titleOverlay.classList.add('hidden');
+  hangarOverlay.classList.add('hidden');
   techOverlay.classList.add('hidden');
   modOverlay.classList.add('hidden');
   pauseOverlay.classList.add('hidden');
@@ -881,6 +1254,7 @@ function startNewRun() {
     spawnOutsideViewport('swarmer');
   }
   spawnMapChest(false);
+  for (let i = 0; i < 3; i++) spawnSectorFeature();
 
   // Pre-loaded starter mod drafts from Tech Tree / Prestige Matrix!
   for (let i = 0; i < state.stats.startFreeMods; i++) {
@@ -914,8 +1288,71 @@ function toggleMusic() {
   musicBtn.classList.toggle('dim', !on);
 }
 
+const STYLE_RANKS = [
+  { letter: 'D', label: 'IDLE',      cls: 'rank-d', min: 0,   bonus: 0.0 },
+  { letter: 'C', label: 'CLEAN',     cls: 'rank-c', min: 75,  bonus: 0.1 },
+  { letter: 'B', label: 'BRUTAL',    cls: 'rank-b', min: 170, bonus: 0.2 },
+  { letter: 'A', label: 'APEX',      cls: 'rank-a', min: 290, bonus: 0.3 },
+  { letter: 'S', label: 'SAVAGE',    cls: 'rank-s', min: 430, bonus: 0.4 },
+  { letter: 'OC', label: 'OVERCLOCK', cls: 'rank-oc', min: 540, bonus: 0.5 },
+];
+
+function getStyleRankBonus() {
+  return STYLE_RANKS[state.styleRankIdx]?.bonus || 0;
+}
+
+function addStyle(pts) {
+  const prevIdx = state.styleRankIdx;
+  state.stylePoints = clamp(state.stylePoints + pts, 0, 620);
+  let idx = 0;
+  for (let i = STYLE_RANKS.length - 1; i >= 0; i--) {
+    if (state.stylePoints >= STYLE_RANKS[i].min) { idx = i; break; }
+  }
+  state.styleRankIdx = idx;
+  if (idx > prevIdx) {
+    sound.playRankUp();
+    if (idx >= 4) triggerRgbFlash();
+  }
+  updateHudStyle();
+}
+
+function updateHudStyle() {
+  const cur = STYLE_RANKS[state.styleRankIdx];
+  const next = STYLE_RANKS[state.styleRankIdx + 1];
+  styleMeterEl.className = `style-meter ${cur.cls}`;
+  styleLetterEl.textContent = cur.letter;
+  styleLabelEl.textContent = cur.bonus > 0 ? `${cur.label} +${Math.round(cur.bonus * 100)}%` : cur.label;
+  const pct = next
+    ? clamp(((state.stylePoints - cur.min) / (next.min - cur.min)) * 100, 0, 100)
+    : 100;
+  styleBarFillEl.style.width = `${pct}%`;
+}
+
+function triggerCrtFx(kind) {
+  crtFxEl.className = `crt-fx ${kind}`;
+  void crtFxEl.offsetWidth;
+  setTimeout(() => crtFxEl.classList.add('hidden'), kind === 'power-off' ? 440 : 320);
+}
+
+function triggerRgbFlash() {
+  rgbFlashEl.classList.remove('hidden');
+  rgbFlashEl.style.animation = 'none';
+  void rgbFlashEl.offsetWidth;
+  rgbFlashEl.style.animation = '';
+  setTimeout(() => rgbFlashEl.classList.add('hidden'), 190);
+}
+
+function showBossBanner(title, quote, dur = 3.6) {
+  bossIntroTitleEl.textContent = title;
+  bossIntroQuoteEl.textContent = quote;
+  bossIntroBannerEl.classList.remove('hidden');
+  state.bossBannerTimer = dur;
+  triggerRgbFlash();
+}
+
 function addChips(baseAmount) {
-  const gained = Math.max(1, Math.round(baseAmount * state.diff.chipMult * state.stats.chipMult));
+  const styleMult = 1 + getStyleRankBonus();
+  const gained = Math.max(1, Math.round(baseAmount * state.diff.chipMult * state.stats.chipMult * styleMult));
   state.runChips += gained;
   chipsLiveEl.innerHTML = `${iconSvg('chip', 14)}<span>${state.runChips.toLocaleString()}</span>`;
 }
@@ -928,12 +1365,18 @@ function addCores(amount = 1) {
 function triggerGameOver() {
   state.mode = 'gameover';
   sound.setBossIntensity(false);
+  sound.playCrtPowerOff();
+  triggerCrtFx('power-off');
   lowHpVignetteEl.classList.add('hidden');
+  bossIntroBannerEl.classList.add('hidden');
 
   addChips(Math.floor(state.elapsed / 12) * 2);
   meta.chips += state.runChips;
   meta.cycleChips = (meta.cycleChips || 0) + state.runChips;
   meta.cores += state.runCores;
+  meta.stats.bestTime = Math.max(meta.stats.bestTime || 0, Math.floor(state.elapsed));
+  meta.stats.bestLevel = Math.max(meta.stats.bestLevel || 1, state.level);
+  checkGoals(true);
   saveMeta(meta);
 
   if (state.score > state.bestScore) {
@@ -949,12 +1392,32 @@ function triggerGameOver() {
   finalCoresWrapEl.innerHTML =
     state.runCores > 0 ? `&nbsp;//&nbsp; +${iconSvg('boss_core', 13)}<span>${state.runCores} CORES</span>` : '';
 
+  // Render Per-Weapon DPS Telemetry Breakdown!
+  const sortedW = [...state.runWeapons].sort((a, b) => (b.totalDamage || 0) - (a.totalDamage || 0));
+  const totalDmg = Math.max(1, sortedW.reduce((s, w) => s + (w.totalDamage || 0), 0));
+  finalDpsEl.innerHTML =
+    '<div class="dps-header">COMBAT TELEMETRY // WEAPON DAMAGE SHARE</div>' +
+    sortedW
+      .map((w) => {
+        const def = WEAPON_DEF_BY_ID[w.id];
+        const dmg = Math.round(w.totalDamage || 0);
+        const pct = Math.round((dmg / totalDmg) * 100);
+        const label = w.fused ? `${w.fusedName}` : `${def.name} LV${w.level}`;
+        return `
+          <div class="dps-row">
+            <span class="dps-name${w.fused ? ' fused' : ''}">${label}</span>
+            <div class="dps-bar-bg"><div class="dps-bar-fill" style="width:${pct}%"></div></div>
+            <span class="dps-val">${dmg.toLocaleString()} (${pct}%)</span>
+          </div>`;
+      })
+      .join('');
+
   finalModsEl.innerHTML = '';
   for (const w of state.runWeapons) {
     const def = WEAPON_DEF_BY_ID[w.id];
     const pill = document.createElement('div');
-    pill.className = 'mod-pill';
-    pill.innerHTML = `${iconSvg(def.icon, 13)}<span>${def.name}</span><span class="mod-count">LV ${w.level}</span>`;
+    pill.className = `mod-pill${w.fused ? ' evo' : ''}`;
+    pill.innerHTML = `${iconSvg(def.icon, 13)}<span>${w.fused ? w.fusedName : def.name}</span><span class="mod-count">LV ${w.level}</span>`;
     finalModsEl.appendChild(pill);
   }
   for (const s of state.runSkills) {
@@ -1036,7 +1499,7 @@ function triggerSwarmEvent() {
     const variant = BOSS_VARIANTS[state.bossCounter % BOSS_VARIANTS.length];
     state.bossCounter += 1;
     const bName = getBossDisplayName(variant);
-    showSwarmBanner(`BOSS DETECTED // ${bName}`, 4.2);
+    showBossBanner(bName, getBossQuote(variant, 1), 3.8);
 
     const a = Math.random() * Math.PI * 2;
     const r = Math.hypot(W / 2, H / 2) + 60;
@@ -1162,6 +1625,22 @@ function spawnEnemy(type, x, y, mini = false, isElite = false) {
   state.enemies.push(enemy);
 }
 
+function spawnSectorFeature() {
+  const p = state.player;
+  const a = Math.random() * Math.PI * 2;
+  const d = rand(260, 620);
+  const type = state.sector.hazardType;
+  state.sectorFeatures.push({
+    x: p.x + Math.cos(a) * d,
+    y: p.y + Math.sin(a) * d,
+    type,
+    r: type === 'rift' ? 92 : type === 'vent' ? 68 : 48,
+    phaseTimer: rand(0, 4.5),
+    erupting: false,
+    tickTimer: 0.25,
+  });
+}
+
 function spawnMapChest(isBoss = false, x = null, y = null) {
   const p = state.player;
   const a = Math.random() * Math.PI * 2;
@@ -1201,6 +1680,8 @@ function tryOpenNearbyChest() {
     state.chestsOpened += 1;
     chipsLiveEl.innerHTML = `${iconSvg('chip', 14)}<span>${state.runChips.toLocaleString()}</span>`;
   }
+  meta.stats.totalChests = (meta.stats.totalChests || 0) + 1;
+  checkGoals();
   state.chests.splice(nearestIdx, 1);
 
   const wonItem = rollChestItem(state.level, state.stats.totalLuck, ch.isBoss);
@@ -1328,13 +1809,16 @@ function openModSelection(cfg) {
   choices.forEach((cardData, i) => {
     const card = document.createElement('div');
     card.className = `mod-card rarity-${cardData.rarity.id}`;
-    const kindLabel = cardData.kind === 'weapon'
-      ? cardData.isNew
-        ? `NEW ${cardData.mode === 'auto' ? 'AUTO ' : ''}WEAPON`
-        : `WEAPON -> LV ${cardData.nextLevel}`
-      : cardData.isNew
-      ? 'NEW SKILL (TOME)'
-      : `SKILL -> LV ${cardData.nextLevel}`;
+    const kindLabel =
+      cardData.kind === 'fusion'
+        ? `WEAPON FUSION -> LV ${cardData.nextLevel}`
+        : cardData.kind === 'weapon'
+        ? cardData.isNew
+          ? `NEW ${cardData.mode === 'auto' ? 'AUTO ' : ''}WEAPON`
+          : `WEAPON -> LV ${cardData.nextLevel}`
+        : cardData.isNew
+        ? 'NEW SKILL (TOME)'
+        : `SKILL -> LV ${cardData.nextLevel}`;
 
     const linesHtml = cardData.lines.map((l) => `<li>${l}</li>`).join('');
     const showBanish = cardData.isNew && state.banishesLeft > 0;
@@ -1392,7 +1876,13 @@ function selectDraftCard(idx) {
   const cardData = state.currentModChoices[idx];
   if (!cardData) return;
 
-  if (cardData.kind === 'weapon') {
+  if (cardData.kind === 'fusion') {
+    cardData.apply();
+    meta.stats.totalFusions = (meta.stats.totalFusions || 0) + 1;
+    checkGoals();
+    triggerRgbFlash();
+    addFloatText(state.player.x, state.player.y - 36, `FUSED // ${cardData.name}!`, '#ff2e97', 18);
+  } else if (cardData.kind === 'weapon') {
     cardData.apply(state.runWeapons);
   } else {
     cardData.apply(state.runSkills, state.player);
@@ -1451,7 +1941,10 @@ function fireWeapon(w) {
       const a = p.angle + off;
       const x2 = p.x + Math.cos(a) * len;
       const y2 = p.y + Math.sin(a) * len;
-      state.playerBeams.push({ x1: p.x, y1: p.y, x2, y2, width, life: 0.16, maxLife: 0.16, color: '#3cf2ff' });
+      state.playerBeams.push({
+        x1: p.x, y1: p.y, x2, y2, width, life: 0.16, maxLife: 0.16,
+        color: w.fused ? '#ffb830' : '#3cf2ff',
+      });
       for (const e of state.enemies) {
         if (e.hp <= 0) continue;
         // point-to-segment distance
@@ -1460,7 +1953,7 @@ function fireWeapon(w) {
         const t = clamp(((e.x - p.x) * dx + (e.y - p.y) * dy) / (dx * dx + dy * dy), 0, 1);
         const d = dist(e.x, e.y, p.x + t * dx, p.y + t * dy);
         if (d < width * 0.55 + e.r) {
-          damageEnemy(e, dmg, true, '#3cf2ff', true, a, critBonus, w.cryoBonus);
+          damageEnemy(e, dmg, true, w.fused ? '#ffb830' : '#3cf2ff', true, a, critBonus, w.cryoBonus, w.id);
         }
       }
     }
@@ -1483,8 +1976,8 @@ function fireWeapon(w) {
     if (!nearest) return;
     addLightningBolt(p.x, p.y, nearest.x, nearest.y, '#7df9ff');
     sound.playZap();
-    damageEnemy(nearest, dmg, true, '#7df9ff', false, null, critBonus, w.cryoBonus);
-    triggerChainLightning(nearest, dmg * 0.78, count);
+    damageEnemy(nearest, dmg, true, '#7df9ff', false, null, critBonus, w.cryoBonus, w.id);
+    triggerChainLightning(nearest, dmg * 0.78, count, w.id);
     return;
   }
 
@@ -1501,7 +1994,7 @@ function fireWeapon(w) {
         x: p.x + Math.cos(a) * 18, y: p.y + Math.sin(a) * 18,
         vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
         r: 9 * area, damage: dmg, bouncesLeft: 0, bounceCount: 0, pierceLeft: 0,
-        hitIds: new Set(), homing: 0, life: 1.0, singularity: true, singArea: area,
+        hitIds: new Set(), homing: 0, life: 1.0, singularity: true, singArea: area, sourceW: w.id,
         critBonus, cryo: w.cryoBonus, color: '#b86bff', trail: [],
       });
     }
@@ -1518,7 +2011,7 @@ function fireWeapon(w) {
         x: p.x + Math.cos(a) * 16, y: p.y + Math.sin(a) * 16,
         vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
         r: 5 * area, damage: dmg, bouncesLeft: bounces, bounceCount: 0, pierceLeft: 0,
-        hitIds: new Set(), homing: 6.5 + w.homingBonus, life: 2.2,
+        hitIds: new Set(), homing: 6.5 + w.homingBonus, life: 2.2, sourceW: w.id,
         missile: true, blastR: 62 * area, critBonus, cryo: w.cryoBonus, color: '#ffb830', trail: [],
       });
     }
@@ -1534,7 +2027,7 @@ function fireWeapon(w) {
         x: p.x + Math.cos(a) * 18, y: p.y + Math.sin(a) * 18,
         vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
         r: 10 * area, damage: dmg, bouncesLeft: 0, bounceCount: 0, pierceLeft: 99,
-        hitIds: new Set(), homing: 0, life: 1.9, maxLife: 1.9,
+        hitIds: new Set(), homing: 0, life: 1.9, maxLife: 1.9, sourceW: w.id,
         boomerang: true, spin: 0, critBonus, cryo: w.cryoBonus, color: '#4eff8f', trail: [],
       });
     }
@@ -1562,9 +2055,21 @@ function fireWeapon(w) {
       homing: w.homingBonus,
       life: 2.2,
       singularity: false,
+      sourceW: w.id,
+      fused: w.fused,
       critBonus,
       cryo: w.cryoBonus,
-      color: w.cryoBonus > 0 ? '#70e8ff' : state.ocActiveTimer > 0 ? '#ffb830' : '#3cf2ff',
+      color: w.fused
+        ? w.id === 'smg'
+          ? '#ff2e97'
+          : w.id === 'rail'
+          ? '#ff55ff'
+          : '#ffb830'
+        : w.cryoBonus > 0
+        ? '#70e8ff'
+        : state.ocActiveTimer > 0
+        ? '#ffb830'
+        : '#3cf2ff',
       trail: [],
     });
   }
@@ -1635,8 +2140,10 @@ function tryDash() {
   p.dashTimer = 0.16;
   p.invuln = Math.max(p.invuln, 0.25);
   p.dashCooldownTimer = state.stats.dashCooldown;
+  if (state.stats.dashCritBonus > 0) state.dashCritTimer = 1.5;
 
   sound.playDash();
+  addStyle(10);
   spawnParticles(p.x, p.y, '#3cf2ff', 14, 180);
 
   // Phase Battery item: dashing restores Energy Shield (or HP if no shield)
@@ -1705,7 +2212,7 @@ function tryDash() {
 }
 
 // ---------- Damage, Shielding, Chain Lightning & Kills ----------
-function damageEnemy(enemy, rawDmg, canCrit = true, fxColor = null, triggerChain = true, hitFromAngle = null, extraCrit = 0, cryo = 0) {
+function damageEnemy(enemy, rawDmg, canCrit = true, fxColor = null, triggerChain = true, hitFromAngle = null, extraCrit = 0, cryo = 0, sourceWeaponId = null) {
   if (enemy.hp <= 0) return;
 
   let dmg = rawDmg;
@@ -1732,9 +2239,12 @@ function damageEnemy(enemy, rawDmg, canCrit = true, fxColor = null, triggerChain
   }
 
   let isCrit = false;
-  if (canCrit && Math.random() < Math.min(0.95, state.stats.critChance + extraCrit)) {
+  const dashCrit = state.dashCritTimer > 0 ? state.stats.dashCritBonus : 0;
+  if (canCrit && Math.random() < Math.min(0.95, state.stats.critChance + extraCrit + dashCrit)) {
     isCrit = true;
     dmg *= state.stats.critMult;
+    addStyle(5);
+    if (dmg >= 220) triggerRgbFlash();
     if (state.stats.midasCritChance > 0 && Math.random() < state.stats.midasCritChance) {
       addChips(1);
     }
@@ -1753,6 +2263,11 @@ function damageEnemy(enemy, rawDmg, canCrit = true, fxColor = null, triggerChain
 
   enemy.hp -= dmg;
   enemy.hitFlash = 0.1;
+
+  if (sourceWeaponId) {
+    const wInst = state.runWeapons.find((w) => w.id === sourceWeaponId);
+    if (wInst) wInst.totalDamage = (wInst.totalDamage || 0) + dmg;
+  }
 
   if (cryo > 0) {
     enemy.chillTimer = Math.max(enemy.chillTimer, 2.2 + cryo * 0.6);
@@ -1823,7 +2338,7 @@ function updateBossHud() {
   bossBarFill.style.width = `${clamp((curHp / maxHp) * 100, 0, 100)}%`;
 }
 
-function triggerChainLightning(sourceEnemy, arcDmg, countOverride = null) {
+function triggerChainLightning(sourceEnemy, arcDmg, countOverride = null, sourceWeaponId = null) {
   const visited = new Set([sourceEnemy.id]);
   let current = sourceEnemy;
   const maxArcs = countOverride !== null ? countOverride : 2;
@@ -1844,7 +2359,7 @@ function triggerChainLightning(sourceEnemy, arcDmg, countOverride = null) {
     visited.add(best.id);
     addLightningBolt(current.x, current.y, best.x, best.y, '#7df9ff');
     sound.playZap();
-    damageEnemy(best, arcDmg, false, '#7df9ff', false);
+    damageEnemy(best, arcDmg, false, '#7df9ff', false, null, 0, 0, sourceWeaponId);
     current = best;
   }
 }
@@ -1862,6 +2377,11 @@ function detonateBomber(enemy) {
 
 function killEnemy(enemy) {
   state.kills += 1;
+  addStyle(enemy.type === 'boss' ? 160 : enemy.isElite ? 45 : 14);
+  if (enemy.type === 'boss') triggerRgbFlash();
+  meta.stats.totalKills = (meta.stats.totalKills || 0) + 1;
+  if (enemy.type === 'boss') meta.stats.bossesKilled = (meta.stats.bossesKilled || 0) + 1;
+  if (state.kills % 10 === 0 || enemy.type === 'boss') checkGoals();
   state.combo = Math.min(5, +(state.combo + 0.15).toFixed(2));
   state.comboTimer = 3.2;
 
@@ -1890,7 +2410,7 @@ function killEnemy(enemy) {
     }
   }
 
-  const gained = Math.round(enemy.score * state.combo);
+  const gained = Math.round(enemy.score * state.combo * (1 + getStyleRankBonus()));
   state.score += gained;
   const comboChipMult = 1 + Math.max(0, state.combo - 1) * (state.stats.comboChipBonus || 0);
   if (enemy.chips) {
@@ -2133,6 +2653,7 @@ function damagePlayer(rawAmount = 20) {
 
   if (remaining > 0) {
     p.hp = Math.max(0, p.hp - remaining);
+    addStyle(-130);
     addFloatText(p.x + rand(-10, 10), p.y - 38, `-${Math.round(remaining)}`, '#ff3355', 16);
   }
 
@@ -2215,6 +2736,7 @@ const bossHelpers = {
   spawnParticles,
   addFloatText,
   showSwarmBanner,
+  showBossBanner,
   spawnEnemy,
   damagePlayer,
 };
@@ -2276,8 +2798,8 @@ function updateHudMods() {
     const box = document.createElement('div');
     if (w) {
       const def = WEAPON_DEF_BY_ID[w.id];
-      box.className = 'slot-box';
-      box.title = `${def.name} (LV ${w.level})`;
+      box.className = `slot-box${w.fused ? ' fused' : ''}`;
+      box.title = `${w.fused ? w.fusedName : def.name} (LV ${w.level})`;
       box.innerHTML = `${iconSvg(def.icon, 20)}<span class="slot-lvl">${w.level}</span>`;
     } else {
       box.className = 'slot-box empty';
@@ -2328,6 +2850,7 @@ function updateHudOverclock() {
 function updateHudAll() {
   updateHudHp();
   updateHudOverclock();
+  updateHudStyle();
   updateHudXp();
   updateHudScore();
   updateHudMods();
@@ -2344,6 +2867,9 @@ function update(dt) {
     updateTitleDemo(dt);
     return;
   }
+  if (state.mode === 'hangar') {
+    return;
+  }
 
   if (state.mode !== 'playing') return;
 
@@ -2355,6 +2881,17 @@ function update(dt) {
   state.elapsed += dt;
   timerLabelEl.textContent = formatTime(state.elapsed);
   state.overdriveTimer = Math.max(0, state.overdriveTimer - dt);
+  state.boostPadTimer = Math.max(0, state.boostPadTimer - dt);
+  state.dashCritTimer = Math.max(0, state.dashCritTimer - dt);
+
+  if (Math.floor(state.elapsed) > (meta.stats.bestTime || 0)) {
+    meta.stats.bestTime = Math.floor(state.elapsed);
+    if (meta.stats.bestTime === 120 || meta.stats.bestTime === 300) checkGoals();
+  }
+  if (state.level > (meta.stats.bestLevel || 1)) {
+    meta.stats.bestLevel = state.level;
+    if (state.level >= 10) checkGoals();
+  }
 
   // Active Overclock Bullet-Time & Storm Bolts
   let enemyDt = dt;
@@ -2407,6 +2944,17 @@ function update(dt) {
   state.shake = Math.max(0, state.shake - dt * 38);
   state.gridPulse = Math.max(0, state.gridPulse - dt * 1.9);
 
+  if (state.bossBannerTimer > 0) {
+    state.bossBannerTimer -= dt;
+    if (state.bossBannerTimer <= 0) bossIntroBannerEl.classList.add('hidden');
+  }
+
+  // Gentle Style Rank decay so aggressive play keeps S / OVERCLOCK!
+  if (state.stylePoints > 0) {
+    const decay = 14 + state.styleRankIdx * 5;
+    addStyle(-decay * dt);
+  }
+
   if (state.swarmAlertTimer > 0) {
     state.swarmAlertTimer -= dt;
     if (state.swarmAlertTimer <= 0 && !state.swarmWarningActive) {
@@ -2431,6 +2979,7 @@ function update(dt) {
   updateHazards(enemyDt, state, bossHelpers);
   updateSingularities(dt);
   updateEnemies(enemyDt);
+  updateSectorFeatures(dt);
   updateCratesAndShrines(dt);
   updatePickups(dt);
   updateVfx(dt);
@@ -2469,7 +3018,10 @@ function updatePlayer(dt) {
       iy /= len;
     }
 
-    const moveSpeed = state.stats.moveSpeed * (state.overdriveTimer > 0 ? 1.2 : 1);
+    const moveSpeed =
+      state.stats.moveSpeed *
+      (state.overdriveTimer > 0 ? 1.2 : 1) *
+      (state.boostPadTimer > 0 ? 1.35 : 1);
     const accel = 16;
     p.vx += (ix * moveSpeed - p.vx) * Math.min(1, accel * dt);
     p.vy += (iy * moveSpeed - p.vy) * Math.min(1, accel * dt);
@@ -2481,7 +3033,9 @@ function updatePlayer(dt) {
   state.camera.x = p.x - W / 2;
   state.camera.y = p.y - H / 2;
 
-  const ocRofBoost = state.ocActiveTimer > 0 ? (state.stats.ocChrono ? 3.0 : 2.3) : 1;
+  const ocRofBoost =
+    (state.ocActiveTimer > 0 ? (state.stats.ocChrono ? 3.0 : 2.3) : 1) *
+    (state.boostPadTimer > 0 ? 1.3 : 1);
 
   // Update & fire all equipped weapons!
   for (const w of state.runWeapons) {
@@ -2525,6 +3079,7 @@ function updateOrbitals(dt) {
           vy: Math.sin(a) * 700,
           r: 3.6 * state.stats.areaMult,
           damage: state.stats.orbitalDmg,
+          sourceW: 'orbitals',
           bouncesLeft: Math.min(1, state.stats.baseBounces),
           bounceCount: 0,
           pierceLeft: 0,
@@ -2815,7 +3370,7 @@ function updateBullets(dt) {
 
         if (b.singularity) {
           spawnSingularity(b.x, b.y, b.singArea || 1, b.damage);
-          damageEnemy(e, b.damage * 1.25, true, '#b86bff', true, null, b.critBonus || 0, b.cryo || 0);
+          damageEnemy(e, b.damage * 1.25, true, '#b86bff', true, null, b.critBonus || 0, b.cryo || 0, b.sourceW);
           state.bullets.splice(i, 1);
           break;
         }
@@ -2826,7 +3381,7 @@ function updateBullets(dt) {
           spawnParticles(b.x, b.y, '#ffb830', 10, 180);
           for (const other of state.enemies) {
             if (other.hp > 0 && dist(b.x, b.y, other.x, other.y) < br + other.r) {
-              damageEnemy(other, b.damage, true, '#ffb830', false, null, b.critBonus || 0, b.cryo || 0);
+              damageEnemy(other, b.damage, true, '#ffb830', false, null, b.critBonus || 0, b.cryo || 0, b.sourceW);
             }
           }
           state.bullets.splice(i, 1);
@@ -2838,7 +3393,7 @@ function updateBullets(dt) {
         e.vx += Math.cos(pushA) * 110 * state.stats.knockbackMult * kbFactor;
         e.vy += Math.sin(pushA) * 110 * state.stats.knockbackMult * kbFactor;
 
-        damageEnemy(e, b.damage, true, b.color, true, pushA, b.critBonus || 0, b.cryo || 0);
+        damageEnemy(e, b.damage, true, b.color, true, pushA, b.critBonus || 0, b.cryo || 0, b.sourceW);
 
         if (b.pierceLeft > 0) {
           b.pierceLeft -= 1;
@@ -3122,6 +3677,69 @@ function breakCrate(cr) {
   else state.pickups.push({ x: cr.x, y: cr.y, type: 'nuke', life: 35 });
 }
 
+function updateSectorFeatures(dt) {
+  const p = state.player;
+  const maxDist = Math.hypot(W / 2, H / 2) + 520;
+
+  while (state.sectorFeatures.length < 3) spawnSectorFeature();
+
+  for (let i = state.sectorFeatures.length - 1; i >= 0; i--) {
+    const f = state.sectorFeatures[i];
+    if (dist(p.x, p.y, f.x, f.y) > maxDist) {
+      state.sectorFeatures.splice(i, 1);
+      continue;
+    }
+
+    if (f.type === 'boost') {
+      if (dist(p.x, p.y, f.x, f.y) < f.r + p.r) {
+        if (state.boostPadTimer < 1.2) {
+          sound.playDash();
+          addFloatText(p.x, p.y - 26, 'BOOST PAD!', '#3cf2ff', 13);
+        }
+        state.boostPadTimer = 2.4;
+      }
+    } else if (f.type === 'vent') {
+      f.phaseTimer = (f.phaseTimer + dt) % 6.0;
+      f.erupting = f.phaseTimer > 4.2;
+      if (f.erupting) {
+        f.tickTimer -= dt;
+        if (f.tickTimer <= 0) {
+          f.tickTimer = 0.3;
+          if (dist(p.x, p.y, f.x, f.y) < f.r) {
+            damagePlayer(Math.round(16 * state.diff.dmgMult));
+          }
+          for (const e of state.enemies) {
+            if (e.hp > 0 && dist(e.x, e.y, f.x, f.y) < f.r + e.r) {
+              damageEnemy(e, 34, false, '#ff8430', false);
+            }
+          }
+        }
+      }
+    } else if (f.type === 'rift') {
+      // Gently pulls player & enemies while damaging enemies inside
+      const dp = dist(p.x, p.y, f.x, f.y);
+      if (dp < f.r * 1.6 && dp > 12) {
+        const a = angleBetween(p.x, p.y, f.x, f.y);
+        p.vx += Math.cos(a) * 210 * dt;
+        p.vy += Math.sin(a) * 210 * dt;
+      }
+      f.tickTimer -= dt;
+      for (const e of state.enemies) {
+        const de = dist(e.x, e.y, f.x, f.y);
+        if (de < f.r * 1.8 && de > 12) {
+          const a = angleBetween(e.x, e.y, f.x, f.y);
+          e.vx += Math.cos(a) * 320 * dt;
+          e.vy += Math.sin(a) * 320 * dt;
+          if (f.tickTimer <= 0 && de < f.r) {
+            damageEnemy(e, 22, false, '#b86bff', false);
+          }
+        }
+      }
+      if (f.tickTimer <= 0) f.tickTimer = 0.35;
+    }
+  }
+}
+
 function updateCratesAndShrines(dt) {
   const p = state.player;
 
@@ -3278,11 +3896,15 @@ function updateVfx(dt) {
 
 // ---------- Rendering ----------
 function render() {
-  ctx.fillStyle = '#07090f';
+  ctx.fillStyle = state.mode === 'title' ? '#05070c' : state.sector.bg;
   ctx.fillRect(0, 0, W, H);
 
   if (state.mode === 'title') {
     renderTitleDemo();
+    return;
+  }
+  if (state.mode === 'hangar') {
+    renderHangarPreview();
     return;
   }
 
@@ -3298,6 +3920,7 @@ function render() {
   ctx.save();
   ctx.translate(shakeX - state.camera.x, shakeY - state.camera.y);
 
+  drawSectorFeatures();
   drawShrines();
   drawSingularities();
   drawMinesAndTurrets();
@@ -3347,12 +3970,13 @@ function drawTitleGrid() {
 }
 
 function drawInfiniteGrid() {
+  const sec = state.sector || SECTORS.standard;
   const spacing = 52;
   const offX = ((-state.camera.x % spacing) + spacing) % spacing;
   const offY = ((-state.camera.y % spacing) + spacing) % spacing;
 
-  const alpha = 0.06 + state.gridPulse * 0.085;
-  ctx.strokeStyle = `rgba(60, 242, 255, ${alpha})`;
+  const alpha = 0.07 + state.gridPulse * 0.085;
+  ctx.strokeStyle = `${sec.gridColor} ${alpha})`;
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let x = offX; x <= W; x += spacing) {
@@ -3363,16 +3987,81 @@ function drawInfiniteGrid() {
     ctx.moveTo(0, y);
     ctx.lineTo(W, y);
   }
+  if (sec.gridStyle === 'hex') {
+    // Foundry diagonal industrial struts
+    for (let x = offX - H; x <= W + H; x += spacing * 2) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + H, H);
+    }
+  } else if (sec.gridStyle === 'fractured') {
+    // Null Void offset secondary glitch lines
+    for (let x = offX + 18; x <= W; x += spacing * 3) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, H);
+    }
+  }
   ctx.stroke();
 
   const major = spacing * 4;
   const mOffX = ((-state.camera.x % major) + major) % major;
   const mOffY = ((-state.camera.y % major) + major) % major;
-  ctx.fillStyle = `rgba(60, 242, 255, ${0.2 + state.gridPulse * 0.25})`;
+  ctx.fillStyle = `${sec.dotColor} ${0.24 + state.gridPulse * 0.25})`;
   for (let x = mOffX; x <= W; x += major) {
     for (let y = mOffY; y <= H; y += major) {
       ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
     }
+  }
+}
+
+function drawSectorFeatures() {
+  for (const f of state.sectorFeatures) {
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    if (f.type === 'boost') {
+      ctx.strokeStyle = 'rgba(60, 242, 255, 0.55)';
+      ctx.fillStyle = 'rgba(60, 242, 255, 0.09)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, f.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Animated chevrons
+      ctx.strokeStyle = '#3cf2ff';
+      for (const oy of [-10, 2, 14]) {
+        ctx.beginPath();
+        ctx.moveTo(-12, oy);
+        ctx.lineTo(0, oy - 10);
+        ctx.lineTo(12, oy);
+        ctx.stroke();
+      }
+    } else if (f.type === 'vent') {
+      const warn = f.phaseTimer > 3.0 && !f.erupting;
+      ctx.fillStyle = f.erupting
+        ? 'rgba(255, 100, 30, 0.42)'
+        : warn
+        ? 'rgba(255, 184, 48, 0.22)'
+        : 'rgba(255, 132, 48, 0.08)';
+      ctx.strokeStyle = f.erupting ? '#ff4422' : warn ? '#ffb830' : 'rgba(255, 132, 48, 0.4)';
+      ctx.lineWidth = f.erupting ? 3 : 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, f.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (f.type === 'rift') {
+      ctx.fillStyle = 'rgba(184, 107, 255, 0.12)';
+      ctx.strokeStyle = 'rgba(255, 46, 151, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, f.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.rotate(state.time * 2.5);
+      ctx.strokeStyle = '#b86bff';
+      ctx.beginPath();
+      ctx.arc(0, 0, f.r * 0.5, 0, Math.PI * 1.2);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 }
 
@@ -3726,10 +4415,29 @@ function drawBullets() {
     }
 
     ctx.save();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-    ctx.fill();
+    if (b.fused) {
+      // Fused weapons fire distinct elongated phosphor diamond bolts!
+      const ba = Math.atan2(b.vy, b.vx);
+      ctx.translate(b.x, b.y);
+      ctx.rotate(ba);
+      ctx.fillStyle = b.color;
+      ctx.beginPath();
+      ctx.moveTo(b.r * 2.1, 0);
+      ctx.lineTo(0, -b.r * 0.95);
+      ctx.lineTo(-b.r * 1.4, 0);
+      ctx.lineTo(0, b.r * 0.95);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, b.r * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 }
@@ -4041,16 +4749,57 @@ function drawPlayer() {
     ctx.restore();
   }
 
-  // 2. Animated Twin Ion Thruster Plumes
-  const flameLen = (8 + Math.sin(state.time * 42) * 3.5) * speedRatio + (p.dashTimer > 0 ? 14 : 0);
-  ctx.fillStyle = state.ocActiveTimer > 0 ? '#ffb830' : '#3cf2ff';
-  for (const ty of [-6, 6]) {
+  // 2. Ship-Specific Animated Thruster Plumes!
+  const flameLen = (9 + Math.sin(state.time * 42) * 3.5) * speedRatio + (p.dashTimer > 0 ? 15 : 0);
+  const shId = state.ship ? state.ship.id : 'ship_interceptor';
+  if (shId === 'ship_dreadnought') {
+    // Chunky dual lime-amber plasma exhaust jets
+    ctx.fillStyle = '#4eff8f';
+    for (const ty of [-8, 8]) {
+      ctx.fillRect(-15 - flameLen * 0.85, ty - 3, flameLen * 0.85, 6);
+    }
+    ctx.fillStyle = '#ffb830';
+    for (const ty of [-8, 8]) {
+      ctx.fillRect(-15 - flameLen * 0.45, ty - 1.5, flameLen * 0.45, 3);
+    }
+  } else if (shId === 'ship_engineer') {
+    // Triple emerald stabilizer thruster plumes
+    ctx.fillStyle = '#00ff9d';
+    for (const ty of [-10, 0, 10]) {
+      ctx.beginPath();
+      ctx.moveTo(-12, ty - 2);
+      ctx.lineTo(-12 - flameLen * (ty === 0 ? 1.15 : 0.75), ty);
+      ctx.lineTo(-12, ty + 2);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (shId === 'ship_gambler') {
+    // Blazing golden-magenta starlight ribbon
+    ctx.fillStyle = '#ffb830';
     ctx.beginPath();
-    ctx.moveTo(-11, ty - 2.2);
-    ctx.lineTo(-11 - flameLen, ty);
-    ctx.lineTo(-11, ty + 2.2);
+    ctx.moveTo(-12, -5);
+    ctx.lineTo(-14 - flameLen * 1.35, 0);
+    ctx.lineTo(-12, 5);
     ctx.closePath();
     ctx.fill();
+    ctx.fillStyle = '#ff2e97';
+    ctx.beginPath();
+    ctx.moveTo(-12, -2.5);
+    ctx.lineTo(-13 - flameLen * 0.85, 0);
+    ctx.lineTo(-12, 2.5);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // MK-I Interceptor: razor twin cyan ion streaks
+    ctx.fillStyle = state.ocActiveTimer > 0 ? '#ffb830' : '#3cf2ff';
+    for (const ty of [-6, 6]) {
+      ctx.beginPath();
+      ctx.moveTo(-11, ty - 2.2);
+      ctx.lineTo(-11 - flameLen, ty);
+      ctx.lineTo(-11, ty + 2.2);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 
   // 3. Extra Weapon Mounts (2+ weapons or Multi-Array): outer swept wing cannon pods
@@ -4122,23 +4871,61 @@ function drawPlayer() {
     ctx.fill();
   }
 
-  // 5. Modular Starfighter Fuselage & Wings
+  // 5. Modular Starfighter Fuselage & Wings (distinct silhouette per Ship!)
   const armorW = hasS('sk_armor') ? 3 : 0;
+  const shipId = state.ship ? state.ship.id : 'ship_interceptor';
+  const shipCol = state.ocActiveTimer > 0 ? '#ffb830' : (state.ship ? state.ship.color : '#3cf2ff');
   ctx.fillStyle = '#090e1b';
-  ctx.strokeStyle = hullColor;
+  ctx.strokeStyle = shipCol;
   ctx.lineWidth = 2.2;
 
   ctx.beginPath();
-  ctx.moveTo(17, 0);
-  ctx.lineTo(4, -7 - armorW * 0.4);
-  ctx.lineTo(-9, -15 - armorW);
-  ctx.lineTo(-14, -12 - armorW);
-  ctx.lineTo(-9, -4);
-  ctx.lineTo(-12, 0);
-  ctx.lineTo(-9, 4);
-  ctx.lineTo(-14, 12 + armorW);
-  ctx.lineTo(-9, 15 + armorW);
-  ctx.lineTo(4, 7 + armorW * 0.4);
+  if (shipId === 'ship_dreadnought') {
+    // Heavy Twin-Prow Armored Gunship
+    ctx.moveTo(16, -5);
+    ctx.lineTo(16, 5);
+    ctx.lineTo(8, 14 + armorW);
+    ctx.lineTo(-14, 16 + armorW);
+    ctx.lineTo(-16, 6);
+    ctx.lineTo(-12, 0);
+    ctx.lineTo(-16, -6);
+    ctx.lineTo(-14, -16 - armorW);
+    ctx.lineTo(8, -14 - armorW);
+  } else if (shipId === 'ship_engineer') {
+    // Wide Twin-Boom Carrier Frame
+    ctx.moveTo(15, 0);
+    ctx.lineTo(6, -6);
+    ctx.lineTo(10, -16 - armorW);
+    ctx.lineTo(-12, -16 - armorW);
+    ctx.lineTo(-10, -6);
+    ctx.lineTo(-14, 0);
+    ctx.lineTo(-10, 6);
+    ctx.lineTo(-12, 16 + armorW);
+    ctx.lineTo(10, 16 + armorW);
+    ctx.lineTo(6, 6);
+  } else if (shipId === 'ship_gambler') {
+    // Razor Forward-Swept Wing Ace
+    ctx.moveTo(19, 0);
+    ctx.lineTo(2, -5);
+    ctx.lineTo(12, -17 - armorW);
+    ctx.lineTo(-10, -12 - armorW);
+    ctx.lineTo(-13, 0);
+    ctx.lineTo(-10, 12 + armorW);
+    ctx.lineTo(12, 17 + armorW);
+    ctx.lineTo(2, 5);
+  } else {
+    // MK-I Delta Interceptor
+    ctx.moveTo(17, 0);
+    ctx.lineTo(4, -7 - armorW * 0.4);
+    ctx.lineTo(-9, -15 - armorW);
+    ctx.lineTo(-14, -12 - armorW);
+    ctx.lineTo(-9, -4);
+    ctx.lineTo(-12, 0);
+    ctx.lineTo(-9, 4);
+    ctx.lineTo(-14, 12 + armorW);
+    ctx.lineTo(-9, 15 + armorW);
+    ctx.lineTo(4, 7 + armorW * 0.4);
+  }
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
@@ -4230,12 +5017,19 @@ function drawFloatTexts() {
 }
 
 // ---------- UI Button Wiring ----------
-startBtn.addEventListener('click', startNewRun);
-weaponPrevBtn.addEventListener('click', () => cycleWeapon(-1));
-weaponNextBtn.addEventListener('click', () => cycleWeapon(1));
-diffPrevBtn.addEventListener('click', () => cycleDiff(-1));
-diffNextBtn.addEventListener('click', () => cycleDiff(1));
+startBtn.addEventListener('click', openHangar);
+hangarLaunchBtn.addEventListener('click', startNewRun);
+hangarBackBtn.addEventListener('click', closeHangar);
+hangarTechBtn.addEventListener('click', () => {
+  hangarOverlay.classList.add('hidden');
+  openTechTree();
+});
+dtabShipBtn.addEventListener('click', () => setHangarTab('ship'));
+dtabWeaponBtn.addEventListener('click', () => setHangarTab('weapon'));
+dtabSectorBtn.addEventListener('click', () => setHangarTab('sector'));
 techBtn.addEventListener('click', openTechTree);
+goalsBtn.addEventListener('click', openGoals);
+goalsCloseBtn.addEventListener('click', closeGoals);
 techCloseBtn.addEventListener('click', closeTechTree);
 gameoverTechBtn.addEventListener('click', openTechTree);
 treeCenterBtn.addEventListener('click', () => techTreeUI.centerView());

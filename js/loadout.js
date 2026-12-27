@@ -1,4 +1,5 @@
-// 10 Weapons + 10 Skills (Tomes) + Strict 5-Tier Rarity Gating + Hybrid Rolled Upgrade Cards (LVL 1-99)
+// 10 Weapons + 10 Skills (Tomes) + Strict 5-Tier Rarity Gating + Weapon+Skill Fusions (LVL 1-99)
+import { WEAPON_FUSIONS } from './content.js';
 
 export const MAX_ITEM_LEVEL = 99;
 
@@ -8,6 +9,7 @@ export const RARITIES = {
   rare:      { id: 'rare',      label: 'RARE',      mult: 2.35, bonusTraits: 1, color: '#3cf2ff' },
   epic:      { id: 'epic',      label: 'EPIC',      mult: 3.7,  bonusTraits: 2, color: '#c47dff' },
   legendary: { id: 'legendary', label: 'LEGENDARY', mult: 6.0,  bonusTraits: 3, color: '#ffb830' },
+  fusion:    { id: 'fusion',    label: 'FUSION EVOLUTION', mult: 7.5, bonusTraits: 3, color: '#ff2e97' },
 };
 
 // Strict Rarity Gating:
@@ -146,10 +148,12 @@ export const SKILL_DEF_BY_ID = Object.fromEntries(SKILL_CATALOG.map((s) => [s.id
 
 // Create runtime instance for an equipped weapon
 export function createWeaponInstance(weaponId) {
-  const def = WEAPON_DEF_BY_ID[weaponId];
   return {
     id: weaponId,
     level: 1,
+    fused: false,
+    fusedName: null,
+    totalDamage: 0,
     dmgMult: 1,
     rofMult: 1,
     projBonus: 0,
@@ -160,6 +164,38 @@ export function createWeaponInstance(weaponId) {
     cryoBonus: 0,
     homingBonus: 0,
     cooldown: 0,
+  };
+}
+
+export function generateFusionCard(weaponInst) {
+  const def = WEAPON_DEF_BY_ID[weaponInst.id];
+  const fus = WEAPON_FUSIONS[weaponInst.id];
+  const skDef = SKILL_DEF_BY_ID[fus.skillId];
+  return {
+    kind: 'fusion',
+    isNew: false,
+    id: weaponInst.id,
+    name: fus.name,
+    icon: def.icon,
+    mode: def.mode,
+    rarity: RARITIES.fusion,
+    nextLevel: weaponInst.level + 1,
+    lines: [fus.desc, `SYNERGY: ${def.name} + ${skDef.name}`],
+    apply() {
+      weaponInst.fused = true;
+      weaponInst.fusedName = fus.name;
+      weaponInst.level = Math.min(MAX_ITEM_LEVEL, weaponInst.level + 1);
+      if (weaponInst.id === 'pulse') { weaponInst.rofMult *= 1.9; weaponInst.projBonus += 2; weaponInst.dmgMult += 0.35; }
+      else if (weaponInst.id === 'shotgun') { weaponInst.projBonus += 4; weaponInst.bounceBonus += 3; weaponInst.dmgMult += 0.35; }
+      else if (weaponInst.id === 'rail') { weaponInst.dmgMult += 0.65; weaponInst.critBonus += 0.25; weaponInst.pierceBonus += 5; }
+      else if (weaponInst.id === 'smg') { weaponInst.dmgMult += 0.45; weaponInst.projBonus += 2; weaponInst.rofMult *= 1.4; }
+      else if (weaponInst.id === 'boomerang') { weaponInst.areaMult += 0.55; weaponInst.projBonus += 2; weaponInst.dmgMult += 0.5; }
+      else if (weaponInst.id === 'beam') { weaponInst.areaMult += 0.75; weaponInst.dmgMult += 0.85; }
+      else if (weaponInst.id === 'tesla') { weaponInst.projBonus += 4; weaponInst.areaMult += 0.55; weaponInst.dmgMult += 0.55; }
+      else if (weaponInst.id === 'missiles') { weaponInst.projBonus += 3; weaponInst.areaMult += 0.45; weaponInst.dmgMult += 0.45; }
+      else if (weaponInst.id === 'singularity') { weaponInst.areaMult += 0.5; weaponInst.dmgMult += 0.7; weaponInst.projBonus += 1; }
+      else if (weaponInst.id === 'orbitals') { weaponInst.projBonus += 3; weaponInst.rofMult *= 1.65; weaponInst.cryoBonus += 1; }
+    },
   };
 }
 
@@ -331,6 +367,18 @@ export function rollDraftCards({
   const equippedWIds = new Set(runWeapons.map((w) => w.id));
   const equippedSIds = new Set(runSkills.map((s) => s.id));
 
+  const picked = [];
+
+  // Check for eligible Weapon + Skill Fusions (Weapon >= LV 5 + paired Skill equipped!)
+  const eligibleFusions = runWeapons.filter((w) => {
+    const fus = WEAPON_FUSIONS[w.id];
+    return !w.fused && w.level >= 5 && fus && equippedSIds.has(fus.skillId);
+  });
+  if (eligibleFusions.length > 0) {
+    const fTarget = eligibleFusions[Math.floor(Math.random() * eligibleFusions.length)];
+    picked.push(generateFusionCard(fTarget));
+  }
+
   // Existing weapons below LVL 99
   for (const w of runWeapons) {
     if (w.level < MAX_ITEM_LEVEL) {
@@ -361,7 +409,6 @@ export function rollDraftCards({
     }
   }
 
-  const picked = [];
   const pool = [...candidates];
   while (picked.length < count && pool.length > 0) {
     const total = pool.reduce((sum, c) => sum + c.weight, 0);
