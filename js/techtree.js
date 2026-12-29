@@ -493,34 +493,188 @@ export function computeTechBonuses(meta) {
   };
 }
 
-// ---------- Interactive Fog-of-War Pan/Zoom Node Graph Controller ----------
+// ---------- Pure Helpers for Status Classification, Single-Rank Purchase & Floating Card Geometry ----------
+
+export function hasNodeCurrency(meta, currency, cost) {
+  if (!meta) return false;
+  if (currency === 'cores') return (meta.cores || 0) >= cost;
+  if (currency === 'tokens') return (meta.tokens || 0) >= cost;
+  return (meta.chips || 0) >= cost;
+}
+
+export function getNodeVisualStatus(node, treeState, meta) {
+  const rank = (treeState && treeState[node.id]) || 0;
+  if (rank >= node.maxRank) return 'maxed';
+  if (!isNodeUnlocked(node, treeState || {})) return 'locked';
+  const cost = getNodeCost(node, rank);
+  if (hasNodeCurrency(meta, node.currency, cost)) return 'affordable';
+  return rank > 0 ? 'owned' : 'unaffordable';
+}
+
+// Strict single-rank purchase transaction (guarantees +1 level max per invocation)
+export function purchaseSingleNodeRank(node, treeState, meta) {
+  if (!node || !treeState || !meta) return { bought: false, newRank: 0, spent: 0 };
+  const rank = treeState[node.id] || 0;
+  if (!isNodeUnlocked(node, treeState) || rank >= node.maxRank) {
+    return { bought: false, newRank: rank, spent: 0 };
+  }
+  const cost = getNodeCost(node, rank);
+  if (!hasNodeCurrency(meta, node.currency, cost)) {
+    return { bought: false, newRank: rank, spent: 0 };
+  }
+
+  if (node.currency === 'cores') meta.cores -= cost;
+  else if (node.currency === 'tokens') meta.tokens -= cost;
+  else meta.chips -= cost;
+
+  const newRank = rank + 1;
+  treeState[node.id] = newRank;
+
+  // Track permanent blueprint unlocks for Blueprint Archive prestige perk
+  if (!meta.everUnlocked) meta.everUnlocked = {};
+  if (node.id === 'off_unlock_shotgun') meta.everUnlocked.shotgun = true;
+  if (node.id === 'off_unlock_rail') meta.everUnlocked.rail = true;
+  if (node.id === 'oc_unlock_smg') meta.everUnlocked.smg = true;
+  if (node.id === 'eco_unlock_oc_diff') meta.everUnlocked.overclocked = true;
+  if (node.id === 'eco_unlock_nm_diff') meta.everUnlocked.nightmare = true;
+
+  return { bought: true, newRank, spent: cost };
+}
+
+// Computes viewport-clamped floating card position directly above (or below) the inspected node
+export function computeFloatingCardPosition({
+  nodeScreenX,
+  nodeScreenY,
+  nodeHalfH = 34,
+  viewportW = 1200,
+  viewportH = 800,
+  cardW = 286,
+  cardH = 210,
+  pad = 12,
+  gap = 14,
+  belowExtraGap = 14,
+}) {
+  const safeCardW = Math.min(cardW, Math.max(200, viewportW - pad * 2));
+  const aboveTop = nodeScreenY - nodeHalfH - gap - cardH;
+  const belowTop = nodeScreenY + nodeHalfH + gap + belowExtraGap;
+
+  let placement = 'above';
+  let top = aboveTop;
+  if (aboveTop < pad && belowTop + cardH <= viewportH - pad) {
+    placement = 'below';
+    top = belowTop;
+  } else if (aboveTop < pad) {
+    placement = belowTop < viewportH - aboveTop ? 'below' : 'above';
+    top = Math.max(pad, Math.min(viewportH - cardH - pad, placement === 'below' ? belowTop : aboveTop));
+  }
+
+  const left = Math.max(pad, Math.min(viewportW - safeCardW - pad, nodeScreenX - safeCardW / 2));
+  const caretX = Math.max(22, Math.min(safeCardW - 22, nodeScreenX - left));
+
+  return {
+    left: Math.round(left),
+    top: Math.round(top),
+    placement,
+    caretX: Math.round(caretX),
+  };
+}
+
+// ---------- Interactive Full-Bleed Pan/Zoom Node Graph + Floating Schematic Card ----------
 export class TechTreeUI {
-  constructor({ viewportEl, worldEl, linesSvgEl, nodesLayerEl, inspectorEl, onMutate }) {
+  constructor({ viewportEl, worldEl, linesSvgEl, nodesLayerEl, floatCardEl, progressEl, onMutate }) {
     this.viewportEl = viewportEl;
     this.worldEl = worldEl;
     this.linesSvgEl = linesSvgEl;
     this.nodesLayerEl = nodesLayerEl;
-    this.inspectorEl = inspectorEl;
+    this.floatCardEl = floatCardEl;
+    this.progressEl = progressEl;
     this.onMutate = onMutate;
 
     this.activeTab = 'main';
-    this.selectedId = 'nexus';
+    this.activeNodeId = null;
+    this.pinnedOnTouch = false;
     this.panX = 0;
     this.panY = 0;
     this.zoom = 0.78;
     this.dragging = false;
+    this.dragMoved = false;
     this.dragStartX = 0;
     this.dragStartY = 0;
-    this.holdTimer = null;
     this.meta = null;
 
+    this._hideTimer = null;
+    this._lastTouchAt = 0;
+    this._lastBuyAt = 0;
+    this._touchTapNodeId = null;
+    this._touchStartPos = { x: 0, y: 0 };
+
     this._bindPanZoom();
+    this._bindCardEvents();
+  }
+
+  _isRecentTouch() {
+    return performance.now() - this._lastTouchAt < 500;
+  }
+
+  _cancelHide() {
+    if (this._hideTimer) {
+      clearTimeout(this._hideTimer);
+      this._hideTimer = null;
+    }
+  }
+
+  _scheduleHide(delay = 120) {
+    if (this.pinnedOnTouch) return;
+    this._cancelHide();
+    this._hideTimer = setTimeout(() => {
+      this.hideCard();
+    }, delay);
+  }
+
+  hideCard() {
+    this._cancelHide();
+    this.activeNodeId = null;
+    this.pinnedOnTouch = false;
+    if (this.floatCardEl) {
+      this.floatCardEl.classList.add('hidden');
+      this.floatCardEl.classList.remove('placement-above', 'placement-below');
+    }
+    this._syncActiveNodeClass();
+  }
+
+  _syncActiveNodeClass() {
+    if (!this.nodesLayerEl) return;
+    for (const el of this.nodesLayerEl.children) {
+      el.classList.toggle('selected', el.dataset.nodeId === this.activeNodeId);
+    }
+  }
+
+  _bindCardEvents() {
+    if (!this.floatCardEl) return;
+
+    this.floatCardEl.addEventListener('mouseenter', () => {
+      if (this._isRecentTouch()) return;
+      this._cancelHide();
+    });
+
+    this.floatCardEl.addEventListener('mouseleave', () => {
+      if (this._isRecentTouch()) return;
+      this._scheduleHide(110);
+    });
+
+    // Prevent dragging viewport when interacting with the floating card
+    this.floatCardEl.addEventListener('mousedown', (e) => e.stopPropagation());
+    this.floatCardEl.addEventListener('touchstart', (e) => {
+      this._lastTouchAt = performance.now();
+      e.stopPropagation();
+    }, { passive: true });
   }
 
   _bindPanZoom() {
     this.viewportEl.addEventListener('mousedown', (e) => {
-      if (e.target.closest('.tree-node')) return;
+      if (e.target.closest('.tree-node') || e.target.closest('.tree-float-card')) return;
       this.dragging = true;
+      this.dragMoved = false;
       this.dragStartX = e.clientX - this.panX;
       this.dragStartY = e.clientY - this.panY;
       this.viewportEl.classList.add('grabbing');
@@ -528,51 +682,158 @@ export class TechTreeUI {
 
     window.addEventListener('mousemove', (e) => {
       if (!this.dragging) return;
-      this.panX = e.clientX - this.dragStartX;
-      this.panY = e.clientY - this.dragStartY;
+      const nx = e.clientX - this.dragStartX;
+      const ny = e.clientY - this.dragStartY;
+      if (Math.hypot(nx - this.panX, ny - this.panY) > 4) {
+        this.dragMoved = true;
+        if (this.activeNodeId && !this.pinnedOnTouch) this.hideCard();
+      }
+      this.panX = nx;
+      this.panY = ny;
       this._applyTransform();
     });
 
     window.addEventListener('mouseup', () => {
+      if (this.dragging && !this.dragMoved && this.activeNodeId) {
+        this.hideCard();
+      }
       this.dragging = false;
       this.viewportEl.classList.remove('grabbing');
-      this._stopHoldBuy();
     });
 
     this.viewportEl.addEventListener(
       'wheel',
       (e) => {
         e.preventDefault();
+        const rect = this.viewportEl.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const oldZoom = this.zoom;
         const factor = e.deltaY < 0 ? 1.12 : 0.89;
-        this.zoom = Math.max(0.32, Math.min(1.5, this.zoom * factor));
+        const newZoom = Math.max(0.32, Math.min(1.5, oldZoom * factor));
+        // Zoom toward cursor for crisp spatial feel
+        this.panX = mx - ((mx - this.panX) / oldZoom) * newZoom;
+        this.panY = my - ((my - this.panY) / oldZoom) * newZoom;
+        this.zoom = newZoom;
         this._applyTransform();
       },
       { passive: false }
     );
-  }
 
-  _stopHoldBuy() {
-    if (this.holdTimer) {
-      clearInterval(this.holdTimer);
-      this.holdTimer = null;
-    }
+    // Touch pan (1 finger), tap-to-inspect/dismiss, & pinch-to-zoom (2 fingers)
+    this._pinchDist = 0;
+    this.viewportEl.addEventListener(
+      'touchstart',
+      (e) => {
+        this._lastTouchAt = performance.now();
+        if (e.target.closest('.tree-float-card')) return;
+        const nodeEl = e.target.closest('.tree-node');
+        if (e.touches.length === 1) {
+          this._touchStartPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+          this._touchTapNodeId = nodeEl ? nodeEl.dataset.nodeId : null;
+          this.dragMoved = false;
+          if (!nodeEl) {
+            this.dragging = true;
+            this.dragStartX = e.touches[0].clientX - this.panX;
+            this.dragStartY = e.touches[0].clientY - this.panY;
+          }
+        } else if (e.touches.length === 2) {
+          this.dragging = false;
+          this._touchTapNodeId = null;
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          this._pinchDist = Math.hypot(dx, dy);
+        }
+      },
+      { passive: true }
+    );
+
+    this.viewportEl.addEventListener(
+      'touchmove',
+      (e) => {
+        this._lastTouchAt = performance.now();
+        if (e.touches.length === 1) {
+          const moveDist = Math.hypot(
+            e.touches[0].clientX - this._touchStartPos.x,
+            e.touches[0].clientY - this._touchStartPos.y
+          );
+          if (moveDist > 10) {
+            this.dragMoved = true;
+            this._touchTapNodeId = null;
+            if (!this.dragging) {
+              this.dragging = true;
+              this.dragStartX = e.touches[0].clientX - this.panX;
+              this.dragStartY = e.touches[0].clientY - this.panY;
+            }
+          }
+          if (this.dragging) {
+            e.preventDefault();
+            this.panX = e.touches[0].clientX - this.dragStartX;
+            this.panY = e.touches[0].clientY - this.dragStartY;
+            this._applyTransform();
+          }
+        } else if (e.touches.length === 2) {
+          e.preventDefault();
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          const dist = Math.hypot(dx, dy);
+          if (this._pinchDist > 10) {
+            const scale = dist / this._pinchDist;
+            this.zoom = Math.max(0.32, Math.min(1.5, this.zoom * scale));
+            this._applyTransform();
+          }
+          this._pinchDist = dist;
+        }
+      },
+      { passive: false }
+    );
+
+    window.addEventListener('touchend', () => {
+      if (this._touchTapNodeId && !this.dragMoved) {
+        const byId = this.activeTab === 'main' ? MAIN_NODE_BY_ID : PRESTIGE_NODE_BY_ID;
+        const tappedNode = byId[this._touchTapNodeId];
+        if (tappedNode) {
+          if (this.activeNodeId === tappedNode.id && this.pinnedOnTouch) {
+            // Second tap on already-inspected node buys strictly +1 level
+            this._buySingleRank(tappedNode);
+          } else {
+            this.activeNodeId = tappedNode.id;
+            this.pinnedOnTouch = true;
+            this._syncActiveNodeClass();
+            this._renderFloatingCard(tappedNode);
+          }
+        }
+      } else if (this.dragging && !this.dragMoved && this.activeNodeId) {
+        this.hideCard();
+      }
+      this.dragging = false;
+      this._pinchDist = 0;
+      this._touchTapNodeId = null;
+    });
+
+    window.addEventListener('resize', () => {
+      if (this.activeNodeId) this._positionFloatingCard();
+    });
   }
 
   centerView() {
     const rect = this.viewportEl.getBoundingClientRect();
     this.panX = rect.width / 2;
     this.panY = rect.height / 2;
-    this.zoom = this.activeTab === 'prestige' ? 0.82 : 0.72;
+    this.zoom = this.activeTab === 'prestige' ? 0.84 : rect.width < 640 ? 0.68 : 0.78;
     this._applyTransform();
   }
 
   _applyTransform() {
     this.worldEl.style.transform = `translate(${this.panX}px, ${this.panY}px) scale(${this.zoom})`;
+    if (this.activeNodeId) {
+      this._positionFloatingCard();
+    }
   }
 
   setTab(tab) {
     this.activeTab = tab;
-    this.selectedId = tab === 'main' ? 'nexus' : 'p_root';
+    this.hideCard();
     this.render(this.meta);
     this.centerView();
   }
@@ -596,7 +857,7 @@ export class TechTreeUI {
     const visibleNodes = nodes.filter((node) => isNodeVisible(node, treeState));
     const visibleSet = new Set(visibleNodes.map((n) => n.id));
 
-    // 1. Render SVG edges only between visible nodes (Fog-of-War!)
+    // 1. Render SVG circuit edges between visible nodes (branch-colored)
     let linesHtml = '';
     for (const node of visibleNodes) {
       for (const pid of node.parents) {
@@ -612,32 +873,33 @@ export class TechTreeUI {
     }
     this.linesSvgEl.innerHTML = linesHtml;
 
-    // 2. Render Visible Node Buttons with short labels
+    // 2. Render status-bordered nodes with branch-tinted inner icons
     this.nodesLayerEl.innerHTML = '';
     for (const node of visibleNodes) {
       const rank = treeState[node.id] || 0;
-      const unlocked = isNodeUnlocked(node, treeState);
-      const maxed = rank >= node.maxRank;
-      const cost = getNodeCost(node, rank);
-      const canAfford = unlocked && !maxed && this._hasCurrency(meta, node.currency, cost);
-      const col = BRANCH_COLORS[node.branch] || '#3cf2ff';
+      const status = getNodeVisualStatus(node, treeState, meta);
+      const branchCol = BRANCH_COLORS[node.branch] || '#3cf2ff';
 
       const el = document.createElement('button');
+      el.type = 'button';
+      el.dataset.nodeId = node.id;
       el.className = [
         'tree-node',
         `branch-${node.branch}`,
+        `status-${status}`,
         node.keystone ? 'keystone' : '',
         rank > 0 ? 'owned' : '',
-        maxed ? 'maxed' : '',
-        unlocked ? 'unlocked' : 'locked',
-        canAfford ? 'affordable' : '',
-        this.selectedId === node.id ? 'selected' : '',
+        status === 'maxed' ? 'maxed' : '',
+        status === 'affordable' ? 'affordable' : '',
+        status === 'locked' ? 'locked' : 'unlocked',
+        this.activeNodeId === node.id ? 'selected' : '',
       ]
         .filter(Boolean)
         .join(' ');
       el.style.left = `${node.x}px`;
       el.style.top = `${node.y}px`;
-      el.style.setProperty('--node-col', col);
+      el.style.setProperty('--branch-col', branchCol);
+      el.style.setProperty('--node-col', branchCol);
 
       el.innerHTML = `
         <div class="node-icon">${iconSvg(node.icon, node.keystone ? 22 : 18)}</div>
@@ -645,108 +907,167 @@ export class TechTreeUI {
         <div class="node-label">${node.shortName}</div>
       `;
 
-      el.addEventListener('mousedown', (e) => {
+      // Desktop hover shows floating card cleanly; click buys strictly +1 level
+      el.addEventListener('mouseenter', () => {
+        if (this._isRecentTouch() || this.dragging) return;
+        this._cancelHide();
+        this.pinnedOnTouch = false;
+        this.activeNodeId = node.id;
+        this._syncActiveNodeClass();
+        this._renderFloatingCard(node);
+      });
+
+      el.addEventListener('mouseleave', () => {
+        if (this._isRecentTouch()) return;
+        this._scheduleHide(130);
+      });
+
+      el.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.selectedId = node.id;
-        this.render(this.meta);
+        if (this._isRecentTouch()) return;
+        this._cancelHide();
+        this.activeNodeId = node.id;
+        this._syncActiveNodeClass();
+        this._buySingleRank(node);
+        // Keep floating card open & synced right after buying
+        this._renderFloatingCard(node);
       });
 
       this.nodesLayerEl.appendChild(el);
     }
 
     const totalUnlocked = visibleNodes.filter((n) => (treeState[n.id] || 0) > 0).length;
-    this._renderInspector(byId[this.selectedId] || visibleNodes[0], treeState, totalUnlocked, nodes.length);
+    if (this.progressEl) {
+      this.progressEl.textContent = `${totalUnlocked} / ${nodes.length} ONLINE`;
+    }
+
+    if (this.activeNodeId && byId[this.activeNodeId] && visibleSet.has(this.activeNodeId)) {
+      this._renderFloatingCard(byId[this.activeNodeId]);
+    } else if (this.activeNodeId) {
+      this.hideCard();
+    }
   }
 
-  _hasCurrency(meta, currency, cost) {
-    if (currency === 'cores') return (meta.cores || 0) >= cost;
-    if (currency === 'tokens') return (meta.tokens || 0) >= cost;
-    return (meta.chips || 0) >= cost;
-  }
-
-  _spendCurrency(meta, currency, cost) {
-    if (currency === 'cores') meta.cores -= cost;
-    else if (currency === 'tokens') meta.tokens -= cost;
-    else meta.chips -= cost;
-  }
-
-  _buyNode(node) {
+  _buySingleRank(node) {
+    const now = performance.now();
+    if (now - this._lastBuyAt < 90) return false;
     const treeState = this.activeTab === 'main' ? this.meta.mainTree : this.meta.prestigeTree;
-    const rank = treeState[node.id] || 0;
-    const unlocked = isNodeUnlocked(node, treeState);
-    if (!unlocked || rank >= node.maxRank) return false;
-    const cost = getNodeCost(node, rank);
-    if (!this._hasCurrency(this.meta, node.currency, cost)) return false;
+    const result = purchaseSingleNodeRank(node, treeState, this.meta);
+    if (!result.bought) return false;
 
-    this._spendCurrency(this.meta, node.currency, cost);
-    treeState[node.id] = rank + 1;
-
-    // Track permanent blueprint unlocks for Blueprint Archive prestige perk
-    if (!this.meta.everUnlocked) this.meta.everUnlocked = {};
-    if (node.id === 'off_unlock_shotgun') this.meta.everUnlocked.shotgun = true;
-    if (node.id === 'off_unlock_rail') this.meta.everUnlocked.rail = true;
-    if (node.id === 'oc_unlock_smg') this.meta.everUnlocked.smg = true;
-    if (node.id === 'eco_unlock_oc_diff') this.meta.everUnlocked.overclocked = true;
-    if (node.id === 'eco_unlock_nm_diff') this.meta.everUnlocked.nightmare = true;
-
+    this._lastBuyAt = now;
     this.onMutate(node);
     this.render(this.meta);
-    this._spawnBuyPulse(node.x, node.y, BRANCH_COLORS[node.branch] || '#3cf2ff');
+    this._spawnBuyPulse(node.x, node.y, '#4eff8f');
     return true;
   }
 
-  _renderInspector(node, treeState, discoveredCount, totalNodes) {
+  _positionFloatingCard() {
+    if (!this.floatCardEl || !this.activeNodeId || this.floatCardEl.classList.contains('hidden')) return;
+    const byId = this.activeTab === 'main' ? MAIN_NODE_BY_ID : PRESTIGE_NODE_BY_ID;
+    const node = byId[this.activeNodeId];
     if (!node) return;
+
+    const vpRect = this.viewportEl.getBoundingClientRect();
+    const cardW = this.floatCardEl.offsetWidth || 286;
+    const cardH = this.floatCardEl.offsetHeight || 204;
+    const nodeHalfH = (node.keystone ? 38 : 32) * this.zoom;
+
+    const nodeScreenX = this.panX + node.x * this.zoom;
+    const nodeScreenY = this.panY + node.y * this.zoom;
+
+    const pos = computeFloatingCardPosition({
+      nodeScreenX,
+      nodeScreenY,
+      nodeHalfH,
+      viewportW: vpRect.width,
+      viewportH: vpRect.height,
+      cardW,
+      cardH,
+      pad: 12,
+      gap: 14,
+    });
+
+    this.floatCardEl.style.transform = `translate3d(${pos.left}px, ${pos.top}px, 0)`;
+    this.floatCardEl.style.setProperty('--caret-x', `${pos.caretX}px`);
+    this.floatCardEl.classList.toggle('placement-above', pos.placement === 'above');
+    this.floatCardEl.classList.toggle('placement-below', pos.placement === 'below');
+  }
+
+  _renderFloatingCard(node) {
+    if (!node || !this.floatCardEl || !this.meta) return;
+    const treeState = this.activeTab === 'main' ? this.meta.mainTree : this.meta.prestigeTree;
     const rank = treeState[node.id] || 0;
-    const unlocked = isNodeUnlocked(node, treeState);
-    const maxed = rank >= node.maxRank;
+    const status = getNodeVisualStatus(node, treeState, this.meta);
+    const maxed = status === 'maxed';
+    const unlocked = status !== 'locked';
+    const canAfford = status === 'affordable';
     const cost = getNodeCost(node, rank);
-    const canAfford = unlocked && !maxed && this._hasCurrency(this.meta, node.currency, cost);
-    const col = BRANCH_COLORS[node.branch] || '#3cf2ff';
+    const branchCol = BRANCH_COLORS[node.branch] || '#3cf2ff';
 
     const curIcon = node.currency === 'cores' ? 'boss_core' : node.currency === 'tokens' ? 'prestige' : 'chip';
     const curLabel = node.currency === 'cores' ? 'CORES' : node.currency === 'tokens' ? 'TOKENS' : 'CHIPS';
 
-    this.inspectorEl.style.setProperty('--node-col', col);
-    this.inspectorEl.innerHTML = `
-      <div class="insp-top-meta">
-        <span class="insp-branch">${node.branch.toUpperCase()} ${node.keystone ? '// KEYSTONE' : '// NODE'}</span>
-        <span class="insp-prog">${discoveredCount}/${totalNodes} ONLINE</span>
-      </div>
-      <div class="insp-head">
-        <div class="insp-icon">${iconSvg(node.icon, 24)}</div>
-        <div>
-          <div class="insp-title">${node.name}</div>
-          <div class="insp-rank">RANK ${rank} / ${node.maxRank}</div>
+    let pipsHtml = '';
+    for (let i = 0; i < node.maxRank; i++) {
+      pipsHtml += `<span class="fc-pip${i < rank ? ' filled' : i === rank && canAfford ? ' next' : ''}"></span>`;
+    }
+
+    const deltaHtml = maxed
+      ? `<span class="fc-stat-cur">${node.effect(rank)}</span>`
+      : rank > 0
+      ? `<span class="fc-stat-cur">${node.effect(rank)}</span><span class="fc-arrow">→</span><span class="fc-stat-next">${node.effect(rank + 1)}</span>`
+      : `<span class="fc-next-tag">NEXT</span><span class="fc-stat-next">${node.effect(1)}</span>`;
+
+    const buyLabel = maxed
+      ? `<span>MAX LEVEL INSTALLED</span>`
+      : !unlocked
+      ? `<span>UNLOCK PARENT NODE</span>`
+      : canAfford
+      ? `<span>INSTALL +1</span><span class="fc-buy-sep">·</span>${iconSvg(curIcon, 14)}<span>${cost.toLocaleString()} ${curLabel}</span>`
+      : `${iconSvg(curIcon, 14)}<span>${cost.toLocaleString()} ${curLabel}</span>`;
+
+    this.floatCardEl.style.setProperty('--branch-col', branchCol);
+    this.floatCardEl.className = `tree-float-card state-${status}`;
+    this.floatCardEl.innerHTML = `
+      <div class="fc-header">
+        <div class="fc-icon">${iconSvg(node.icon, 20)}</div>
+        <div class="fc-title-wrap">
+          <div class="fc-title">${node.name}</div>
+          <div class="fc-branch">${node.branch.toUpperCase()}${node.keystone ? ' · KEYSTONE' : ''}</div>
         </div>
       </div>
-      <p class="insp-desc">${node.desc}</p>
-      <div class="insp-stat">
-        <div><span class="label">CURRENT:</span> ${node.effect(rank)}</div>
-        ${!maxed ? `<div class="next-stat"><span class="label">NEXT:</span> ${node.effect(rank + 1)}</div>` : ''}
+      <div class="fc-body">
+        <p class="fc-desc">${node.desc}</p>
+        <div class="fc-delta">${deltaHtml}</div>
       </div>
-      <button id="insp-buy-btn" class="insp-buy-btn" ${canAfford ? '' : 'disabled'}>
-        ${
-          maxed
-            ? 'MAX RANK INSTALLED'
-            : !unlocked
-            ? 'UNLOCK PARENT NODE FIRST'
-            : `<span>INSTALL</span> ${iconSvg(curIcon, 14)} <span>${cost.toLocaleString()} ${curLabel}</span>`
-        }
+      <div class="fc-rank-row">
+        <span class="fc-rank-text">LV. ${rank} / ${node.maxRank}</span>
+        <div class="fc-pips" aria-hidden="true">${pipsHtml}</div>
+      </div>
+      <button id="float-buy-btn" class="fc-buy-bar state-${status}" type="button" ${canAfford ? '' : 'disabled'}>
+        ${buyLabel}
       </button>
     `;
 
-    const buyBtn = this.inspectorEl.querySelector('#insp-buy-btn');
-    if (buyBtn) {
-      buyBtn.addEventListener('mousedown', (e) => {
+    const buyBtn = this.floatCardEl.querySelector('#float-buy-btn');
+    if (buyBtn && canAfford) {
+      // Strict single-click / single-tap handler — zero hold-to-buy interval!
+      const handleBuy = (e) => {
         e.stopPropagation();
-        if (this._buyNode(node)) {
-          this._stopHoldBuy();
-          this.holdTimer = setInterval(() => {
-            if (!this._buyNode(node)) this._stopHoldBuy();
-          }, 160);
+        if (e.type === 'touchend') {
+          e.preventDefault();
+          this._lastTouchAt = performance.now();
+          this._buySingleRank(node);
+          return;
         }
-      });
+        if (this._isRecentTouch()) return;
+        this._buySingleRank(node);
+      };
+      buyBtn.addEventListener('click', handleBuy);
+      buyBtn.addEventListener('touchend', handleBuy, { passive: false });
     }
+
+    this._positionFloatingCard();
   }
 }

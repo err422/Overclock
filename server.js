@@ -13,6 +13,24 @@ app.disable('x-powered-by');
 
 app.use('/js', express.static(path.join(__dirname, 'js')));
 
+// PWA Service Worker (must be served from root scope with no-cache so updates apply cleanly)
+app.get('/sw.js', (_req, res) => {
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Service-Worker-Allowed', '/');
+  res.sendFile(path.join(__dirname, 'sw.js'));
+});
+
+// Web App Manifest
+app.get(['/manifest.webmanifest', '/manifest.json'], (_req, res) => {
+  res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(path.join(__dirname, 'public', 'manifest.webmanifest'));
+});
+
+// Static PWA icons and public assets (/icon.svg, /pwa-192x192.png, /pwa-512x512.png, /apple-touch-icon.png, etc.)
+app.use(express.static(path.join(__dirname, 'public')));
+
 app.get('/style.css', (_req, res) => {
   res.sendFile(path.join(__dirname, 'style.css'));
 });

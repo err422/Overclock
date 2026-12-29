@@ -2,11 +2,20 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>OVERCLOCK — Incremental Vector Arcade</title>
-  <meta name="description" content="Fast-paced neon vector arcade shooter with a blueprint hangar, branching tech tree, boss encounters, and hardware mods." />
+  <meta name="description" content="Fast-paced neon vector arcade shooter with distinct procedural sectors, modular ship upgrades, interactive shrines, boss encounters, and mobile touch controls." />
   <meta property="og:title" content="OVERCLOCK — Incremental Vector Arcade" />
-  <meta property="og:description" content="Fast-paced neon vector arcade shooter with a blueprint hangar, branching tech tree, boss encounters, and hardware mods." />
+  <meta property="og:description" content="Fast-paced neon vector arcade shooter with distinct procedural sectors, modular ship upgrades, interactive shrines, boss encounters, and mobile touch controls." />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#050810" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="OVERCLOCK" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -56,7 +65,7 @@
         </div>
 
         <div class="hud-center">
-          <div id="sector-badge" class="sector-badge">SECTOR 01 // CORE GRID</div>
+          <div id="sector-badge" class="sector-badge">SECTOR 01 // ASTEROID BELT</div>
           <div id="timer-label">00:00</div>
           <div class="xp-row">
             <span id="level-label">LVL 01</span>
@@ -107,13 +116,34 @@
           <div id="skill-slots-rack" class="slot-rack"></div>
         </div>
       </div>
+
+      <!-- Mobile & Touch Controls Overlay -->
+      <div id="mobile-controls" class="mobile-controls">
+        <div class="mob-toggles">
+          <button id="mob-aim-btn" class="mob-toggle-btn active-mode" type="button">AIM: AUTO</button>
+          <button id="mob-fire-btn" class="mob-toggle-btn active-mode" type="button">FIRE: AUTO</button>
+        </div>
+        <div class="mob-action-arc">
+          <button id="mob-interact-btn" class="mob-btn mob-interact hidden" type="button">INTERACT</button>
+          <button id="mob-oc-btn" class="mob-btn mob-oc hidden" type="button">OVCL</button>
+          <button id="mob-dash-btn" class="mob-btn mob-dash ready" type="button">DASH</button>
+        </div>
+      </div>
     </div>
 
     <!-- Compact Arcade Cabinet Title Screen (floats over live dogfight!) -->
     <div id="title-overlay" class="overlay arcade-title">
       <div class="arcade-topbar">
         <div class="trophy-strip" id="trophy-strip"></div>
-        <div class="currency-strip" id="title-currencies"></div>
+        <div class="arcade-topbar-right">
+          <div class="currency-strip" id="title-currencies"></div>
+          <button id="pwa-install-btn" class="pwa-install-btn hidden" type="button" aria-label="Install OVERCLOCK App">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+              <path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16" />
+            </svg>
+            <span class="pwa-install-label">INSTALL APP</span>
+          </button>
+        </div>
       </div>
 
       <div class="arcade-center">
@@ -121,7 +151,7 @@
         <h1 class="glitch-title arcade-logo" data-text="OVERCLOCK">OVERCLOCK</h1>
 
         <div class="arcade-menu">
-          <button id="start-btn" class="arcade-play-btn">PLAY</button>
+          <button id="start-btn" class="arcade-play-btn" data-start="true">PLAY</button>
           <div class="arcade-sub-btns">
             <button id="tech-btn" class="arcade-tech-btn"></button>
             <button id="goals-btn" class="arcade-tech-btn goals"></button>
@@ -130,7 +160,7 @@
       </div>
 
       <div class="arcade-footer">
-        WASD PILOT &nbsp;//&nbsp; LMB FIRE &nbsp;//&nbsp; SPACE DASH &nbsp;//&nbsp; E OPEN CHEST &nbsp;//&nbsp; Q OVERCLOCK
+        WASD PILOT &nbsp;//&nbsp; LMB FIRE &nbsp;//&nbsp; SPACE DASH &nbsp;//&nbsp; E INTERACT &nbsp;//&nbsp; Q OVERCLOCK
       </div>
     </div>
 
@@ -157,7 +187,7 @@
 
         <!-- Right Floating Sector & Weapon Telemetry -->
         <div class="hangar-panel right">
-          <div class="hp-panel-kicker" id="hangar-sector-title">SECTOR 01 // CORE GRID</div>
+          <div class="hp-panel-kicker" id="hangar-sector-title">SECTOR 01 // ASTEROID BELT</div>
           <div class="hp-panel-sub" id="hangar-sector-desc"></div>
           <div id="hangar-sector-mods" class="hangar-sector-mods"></div>
         </div>
@@ -170,7 +200,7 @@
             <button id="dtab-weapon" class="tab-btn">[02] WEAPON MOUNT</button>
             <button id="dtab-sector" class="tab-btn">[03] SECTOR</button>
           </div>
-          <button id="hangar-launch-btn" class="primary-btn">LAUNCH SORTIE</button>
+          <button id="hangar-launch-btn" class="primary-btn" data-start="true">LAUNCH SORTIE</button>
         </div>
         <div id="hangar-cards" class="hangar-cards"></div>
       </div>
@@ -195,20 +225,25 @@
 
       <div class="tech-body">
         <div id="tree-viewport" class="tree-viewport">
-          <div class="tree-hint">DRAG TO PAN // SCROLL TO ZOOM // CLICK NODE TO INSPECT // HOLD INSTALL TO BUY</div>
-          <div class="branch-legend" id="branch-legend">
-            <span class="leg off">▲ OFFENSE</span>
-            <span class="leg def">▼ DEFENSE</span>
-            <span class="leg eco">► ECONOMY</span>
-            <span class="leg oc">◄ OVERCLOCK</span>
+          <div class="tree-hint">DRAG TO PAN · SCROLL OR PINCH TO ZOOM · HOVER OR TAP NODE · CLICK TO BUY +1</div>
+          <div class="tree-status-hud">
+            <span id="tree-progress-text" class="tree-prog-val">1 / 110 ONLINE</span>
+            <div class="tree-status-key">
+              <span class="sk sk-aff">BUYABLE</span>
+              <span class="sk-sep">·</span>
+              <span class="sk sk-own">OWNED</span>
+              <span class="sk-sep">·</span>
+              <span class="sk sk-max">MAXED</span>
+              <span class="sk-sep">·</span>
+              <span class="sk sk-unaff">NEED FUNDS</span>
+            </div>
           </div>
           <div id="tree-world" class="tree-world">
             <svg id="tree-lines" class="tree-lines" overflow="visible"></svg>
             <div id="tree-nodes" class="tree-nodes"></div>
           </div>
+          <div id="tree-float-card" class="tree-float-card hidden" role="dialog" aria-live="polite"></div>
         </div>
-
-        <aside id="tree-inspector" class="tree-inspector"></aside>
       </div>
     </div>
 
@@ -253,6 +288,21 @@
         <div id="slot-skip-hint" class="slot-skip-hint">PRESS [SPACE] OR [E] TO SKIP</div>
         <div id="slot-result" class="slot-result hidden"></div>
         <button id="slot-claim-btn" class="primary-btn hidden">EQUIP ITEM [E / SPACE]</button>
+      </div>
+    </div>
+
+    <!-- Interactive Shrine 2-Choice Modal (Cursed Shrine / Weapon Forge / Entropy Obelisk) -->
+    <div id="shrine-overlay" class="overlay hidden">
+      <div class="shrine-modal">
+        <div class="modal-header">
+          <div class="eyebrow" id="shrine-eyebrow">WORLD LOCATION // INTERACTION</div>
+          <h2 id="shrine-title">CURSED SHRINE</h2>
+          <p class="subtitle" id="shrine-sub">Choose an offering or walk away.</p>
+        </div>
+        <div id="shrine-choices" class="shrine-choices"></div>
+        <div class="mod-footer">
+          <button id="shrine-leave-btn" class="secondary-btn">DISENGAGE [ESC]</button>
+        </div>
       </div>
     </div>
 
@@ -305,8 +355,26 @@
         </div>
       </div>
     </div>
+
+    <!-- PWA Guided Install Modal (iOS Safari & fallback browsers) -->
+    <div id="pwa-install-modal" class="overlay pwa-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pwa-install-title">
+      <div class="pwa-modal-card">
+        <div class="pwa-modal-kicker">STANDALONE ARCADE APP // OFFLINE READY</div>
+        <h2 id="pwa-install-title" class="pwa-modal-title">INSTALL OVERCLOCK</h2>
+        <ol id="pwa-install-steps" class="pwa-modal-steps"></ol>
+        <p id="pwa-install-note" class="pwa-modal-note"></p>
+        <button id="pwa-install-close" class="primary-btn pwa-modal-close" type="button">GOT IT</button>
+      </div>
+    </div>
+
+    <!-- Non-intrusive Offline Mode Indicator -->
+    <div id="offline-indicator" class="offline-indicator hidden" role="status" aria-live="polite">
+      <span class="offline-dot" aria-hidden="true"></span>
+      <span>OFFLINE MODE · LOCAL CACHE</span>
+    </div>
   </div>
 
   <script type="module" src="js/game.js"></script>
+  <script type="module" src="js/pwa.js"></script>
 </body>
 </html>

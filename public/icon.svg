@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="46%" r="62%">
+      <stop offset="0%" stop-color="#0f223d" />
+      <stop offset="55%" stop-color="#08101f" />
+      <stop offset="100%" stop-color="#050810" />
+    </radialGradient>
+    <linearGradient id="hullGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#7ef9ff" />
+      <stop offset="50%" stop-color="#3cf2ff" />
+      <stop offset="100%" stop-color="#0d88b8" />
+    </linearGradient>
+    <linearGradient id="coreGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff7cf5" />
+      <stop offset="100%" stop-color="#ff2a9d" />
+    </linearGradient>
+    <filter id="neon" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="7" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Full-bleed dark space frame -->
+  <rect width="512" height="512" rx="92" fill="url(#bgGlow)" />
+
+  <!-- Subtle cyber grid -->
+  <g stroke="#3cf2ff" stroke-opacity="0.09" stroke-width="2">
+    <line x1="0" y1="128" x2="512" y2="128" />
+    <line x1="0" y1="256" x2="512" y2="256" />
+    <line x1="0" y1="384" x2="512" y2="384" />
+    <line x1="128" y1="0" x2="128" y2="512" />
+    <line x1="256" y1="0" x2="256" y2="512" />
+    <line x1="384" y1="0" x2="384" y2="512" />
+  </g>
+
+  <!-- Outer chamfered targeting ring -->
+  <polygon
+    points="116,52 396,52 460,116 460,396 396,460 116,460 52,396 52,116"
+    fill="none"
+    stroke="#3cf2ff"
+    stroke-opacity="0.45"
+    stroke-width="6"
+  />
+
+  <!-- Corner reticle accents -->
+  <g stroke="#4eff8f" stroke-width="7" stroke-linecap="square" fill="none">
+    <path d="M 88 128 L 88 88 L 128 88" />
+    <path d="M 384 88 L 424 88 L 424 128" />
+    <path d="M 88 384 L 88 424 L 128 424" />
+    <path d="M 384 424 L 424 424 L 424 384" />
+  </g>
+
+  <!-- Thruster plume -->
+  <polygon points="222,356 256,432 290,356" fill="url(#coreGrad)" opacity="0.92" filter="url(#neon)" />
+
+  <!-- OVERCLOCK Vector Starfighter Emblem -->
+  <g filter="url(#neon)">
+    <!-- Outer swept wings -->
+    <polygon
+      points="256,92 384,328 318,348 256,268 194,348 128,328"
+      fill="#091529"
+      stroke="url(#hullGrad)"
+      stroke-width="11"
+      stroke-linejoin="round"
+    />
+    <!-- Inner fuselage -->
+    <polygon
+      points="256,124 310,308 256,280 202,308"
+      fill="#0f2544"
+      stroke="#7ef9ff"
+      stroke-width="6"
+      stroke-linejoin="round"
+    />
+    <!-- Glowing cockpit / overclock core -->
+    <polygon
+      points="256,178 278,244 256,264 234,244"
+      fill="url(#coreGrad)"
+    />
+  </g>
+</svg>

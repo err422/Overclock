@@ -4,23 +4,23 @@ import { sound } from './audio.js';
 export const BOSS_VARIANTS = ['boss_helios', 'boss_carrier', 'boss_gemini'];
 
 export function getBossDisplayName(variant) {
-  if (variant === 'boss_helios') return 'HELIOS LASER SWEEPER';
-  if (variant === 'boss_carrier') return 'AETHER SUMMONER CARRIER';
-  if (variant === 'boss_gemini') return 'GEMINI TWIN CORES';
+  if (variant === 'boss_helios') return 'HELIOS FOUNDRY CORE';
+  if (variant === 'boss_carrier') return 'AETHER MINING DREADNOUGHT';
+  if (variant === 'boss_gemini') return 'GEMINI VOID SOVEREIGNS';
   return 'OVERLORD CORE';
 }
 
 export function getBossQuote(variant, phase = 1) {
   if (variant === 'boss_helios') {
-    return phase >= 2 ? '// CONTAINMENT FAILED — FULL SOLAR PURGE' : '// THERMAL PURGE AUTHORIZED';
+    return phase >= 2 ? 'CONTAINMENT FAILED — FULL THERMAL PURGE' : 'MOLTEN CORE IGNITION AUTHORIZED';
   }
   if (variant === 'boss_carrier') {
-    return phase >= 2 ? '// LAUNCHING APEX INTERCEPTOR WINGS' : '// DEPLOYING SWARM MATRICES';
+    return phase >= 2 ? 'DEPLOYING HEAVY EXCAVATOR WINGS' : 'MINING FLEET INTERCEPT ENGAGED';
   }
   if (variant === 'boss_gemini') {
-    return phase >= 2 ? '// TWIN LINK SEVERED — OVERDRIVE ENGAGED' : '// SYNCHRONIZED LINK ESTABLISHED';
+    return phase >= 2 ? 'VOID LINK SEVERED — PHASE OVERDRIVE' : 'QUANTUM TWIN RESONANCE LOCKED';
   }
-  return '// HOSTILE SIGNAL LOCKED';
+  return 'HOSTILE SIGNAL LOCKED';
 }
 
 function pointToSegmentDist(px, py, x1, y1, x2, y2) {
@@ -303,12 +303,12 @@ export function updateBossBehavior(boss, dt, speedMult, toPlayer, dPlayer, state
         const sy = boss.y + Math.sin(a) * (boss.r + 36);
         const type = enraged
           ? s % 3 === 0
-            ? 'sniper'
+            ? 'prospector_sniper'
             : s % 2 === 0
-            ? 'bomber'
-            : 'charger'
+            ? 'drill_crawler'
+            : 'survey_drone'
           : s % 2 === 0
-          ? 'bomber'
+          ? 'survey_drone'
           : 'swarmer';
         helpers.spawnEnemy(type, sx, sy);
       }
@@ -472,24 +472,28 @@ export function updateHazards(dt, state, helpers) {
 }
 
 export function drawHazards(ctx, state) {
-  // Orbital strike zones
+  // Orbital / Mortar strike zones (subtle hardcore ember rings)
   for (const st of state.strikes) {
     const prog = 1 - st.timer / st.maxTimer;
+    const baseCol = st.color || '#ff3b5c';
     ctx.save();
-    ctx.fillStyle = `rgba(255, 59, 92, ${0.12 + prog * 0.25})`;
+    ctx.fillStyle = st.subtle
+      ? `rgba(255, 106, 43, ${0.06 + prog * 0.16})`
+      : `rgba(255, 59, 92, ${0.08 + prog * 0.2})`;
     ctx.beginPath();
     ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(255, 59, 92, 0.85)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = baseCol;
+    ctx.globalAlpha = 0.45 + prog * 0.45;
+    ctx.lineWidth = st.subtle ? 1.5 : 2;
     ctx.beginPath();
     ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
     ctx.stroke();
 
     // Expanding inner fill ring
     ctx.strokeStyle = '#ffb830';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(st.x, st.y, st.r * prog, 0, Math.PI * 2);
     ctx.stroke();
@@ -504,9 +508,10 @@ export function drawHazards(ctx, state) {
 
     ctx.save();
     if (bm.chargeTimer > 0) {
-      ctx.strokeStyle = 'rgba(255, 59, 92, 0.72)';
-      ctx.setLineDash([10, 8]);
-      ctx.lineWidth = 2.5;
+      // Subtle hardcore charge glint line
+      ctx.strokeStyle = 'rgba(255, 184, 48, 0.48)';
+      ctx.setLineDash([8, 10]);
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(bm.x, bm.y);
       ctx.lineTo(x2, y2);
