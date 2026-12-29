@@ -1,10 +1,10 @@
 {
-  "id": "/",
+  "id": "./",
   "name": "OVERCLOCK — Vector Arcade",
   "short_name": "OVERCLOCK",
   "description": "Fast-paced neon vector arcade shooter with procedural sectors, modular ship upgrades, interactive shrines, boss encounters, and offline play.",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "display_override": ["fullscreen", "standalone"],
   "orientation": "any",
@@ -13,19 +13,19 @@
   "categories": ["games", "arcade"],
   "icons": [
     {
-      "src": "/pwa-192x192.png",
+      "src": "./pwa-192x192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/pwa-512x512.png",
+      "src": "./pwa-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/pwa-maskable-512x512.png",
+      "src": "./pwa-maskable-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

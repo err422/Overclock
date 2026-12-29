@@ -427,13 +427,13 @@ test('computeFloatingCardPosition anchors above, flips below near top, and clamp
   assert.ok(mobRight.caretX >= 220 && mobRight.caretX <= 286 - 22);
 });
 
-test('PWA manifest, PNG icons, and service worker precache are complete and valid', () => {
-  const manifestPath = path.resolve('public/manifest.webmanifest');
+test('PWA manifest, PNG icons, and service worker precache are complete and subpath-safe (GitHub Pages + root)', () => {
+  const manifestPath = path.resolve('manifest.webmanifest');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
-  assert.equal(manifest.id, '/');
-  assert.equal(manifest.start_url, '/');
-  assert.equal(manifest.scope, '/');
+  assert.equal(manifest.id, './');
+  assert.equal(manifest.start_url, './');
+  assert.equal(manifest.scope, './');
   assert.equal(manifest.display, 'standalone');
   assert.ok(manifest.short_name && manifest.short_name.length <= 12, 'short_name must be <= 12 chars');
   assert.ok(manifest.name && manifest.description);
@@ -442,17 +442,25 @@ test('PWA manifest, PNG icons, and service worker precache are complete and vali
   assert.ok(sizes.includes('192x192:any'), 'Must include 192x192 any icon');
   assert.ok(sizes.includes('512x512:any'), 'Must include 512x512 any icon');
   assert.ok(sizes.includes('512x512:maskable'), 'Must include separate 512x512 maskable icon');
-
-  // Verify every referenced PNG icon + apple-touch-icon exists and starts with valid PNG magic bytes
-  const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  for (const rel of ['pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'apple-touch-icon.png']) {
-    const buf = fs.readFileSync(path.resolve('public', rel));
-    assert.ok(buf.subarray(0, 8).equals(pngMagic), `${rel} must be a valid PNG file`);
+  for (const icon of manifest.icons) {
+    assert.ok(icon.src.startsWith('./'), `Icon src ${icon.src} must be relative for GitHub Pages subpath hosting`);
   }
 
-  // Verify sw.js exists and lists js/pwa.js & core modules
+  // Verify every referenced PNG icon + apple-touch-icon exists at repo root and starts with valid PNG magic bytes
+  const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  for (const rel of ['pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'apple-touch-icon.png']) {
+    const buf = fs.readFileSync(path.resolve(rel));
+    assert.ok(buf.subarray(0, 8).equals(pngMagic), `${rel} must be a valid PNG file at repo root`);
+  }
+
+  // Verify sw.js uses relative ./ paths and lists core modules
   const swText = fs.readFileSync(path.resolve('sw.js'), 'utf8');
-  assert.ok(swText.includes('/js/pwa.js') && swText.includes('/js/game.js') && swText.includes('/manifest.webmanifest'));
+  assert.ok(swText.includes("'./js/pwa.js'") && swText.includes("'./js/game.js'") && swText.includes("'./manifest.webmanifest'"));
+
+  // Verify index.html uses relative ./ paths for manifest & icons
+  const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  assert.ok(html.includes('href="./manifest.webmanifest"'));
+  assert.ok(html.includes('href="./apple-touch-icon.png"'));
 });
 
 test('PWA install UI helpers detect standalone mode, platform, and hide button when installed', () => {

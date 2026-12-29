@@ -29,11 +29,11 @@ export function getInstallUiMode({ isInstalled, hasDeferredPrompt, platform }) {
 export function initPWA() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return null;
 
-  // 1. Register Service Worker for offline play & installability
+  // 1. Register Service Worker using relative paths (supports both root and GitHub Pages subpaths)
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker
-        .register('/sw.js', { scope: '/' })
+        .register('./sw.js', { scope: './' })
         .catch(() => {
           // Silently ignore SW registration failure in restricted sandboxes
         });

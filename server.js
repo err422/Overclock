@@ -25,10 +25,23 @@ app.get('/sw.js', (_req, res) => {
 app.get(['/manifest.webmanifest', '/manifest.json'], (_req, res) => {
   res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache');
-  res.sendFile(path.join(__dirname, 'public', 'manifest.webmanifest'));
+  res.sendFile(path.join(__dirname, 'manifest.webmanifest'));
 });
 
-// Static PWA icons and public assets (/icon.svg, /pwa-192x192.png, /pwa-512x512.png, /apple-touch-icon.png, etc.)
+// Root PWA icon files (also served directly by GitHub Pages from repo root)
+for (const asset of [
+  'icon.svg',
+  'pwa-192x192.png',
+  'pwa-512x512.png',
+  'pwa-maskable-512x512.png',
+  'apple-touch-icon.png',
+]) {
+  app.get(`/${asset}`, (_req, res) => {
+    res.sendFile(path.join(__dirname, asset));
+  });
+}
+
+// Public static assets fallback
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/style.css', (_req, res) => {
